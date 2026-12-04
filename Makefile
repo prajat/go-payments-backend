@@ -17,3 +17,16 @@ migrate-version:
 migrate-new:
 	@test -n "$(name)" || (echo "usage: make migrate-new name=add_something" && exit 1)
 	migrate create -ext sql -dir db/$(SERVICE)/migrations -seq $(name)
+
+.PHONY: generate test
+
+# Regenerate teh Go code for every service's SQL queries.
+generate:
+	@sqlc generate
+
+# Integration tests use the local docker postgres. without this skip.
+WALLET_TEST_DATABASE_URL ?= postgres://payments:payments@localhost:5432/wallet?sslmode=disable
+export WALLET_TEST_DATABASE_URL
+
+test:
+	@go test -count=1 $(TESTFLAGS) ./...

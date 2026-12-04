@@ -23,6 +23,5 @@ func newStore(t *testing.T) *wallet.Store {
 	}
 
 	t.Cleanup(pool.Close)
-
 	return wallet.NewStore(pool)
 }
