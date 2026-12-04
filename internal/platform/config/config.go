@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // Env reads typed values from env variables. it doesn't stop at the
@@ -90,4 +92,15 @@ func Parse[T any](e *Env, key string, def T, parse func(string) (T, error)) T {
 	}
 
 	return x
+}
+
+// Int returns the variable's as a whole number, or def if it is unset.
+func (e *Env) Int(key string, def int) int {
+	return Parse(e, key, def, strconv.Atoi)
+}
+
+// Duration returns the variable as a duration such as 5s or def if
+// it is unset.
+func (e *Env) Duration(key string, def time.Duration) time.Duration {
+	return Parse(e, key, def, time.ParseDuration)
 }
