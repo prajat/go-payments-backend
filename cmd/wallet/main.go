@@ -46,7 +46,7 @@ func main() {
 	logger.Info("connected to postgres", "max_conns", pool.Config().MaxConns)
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healtz", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteJSON(w, r, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
