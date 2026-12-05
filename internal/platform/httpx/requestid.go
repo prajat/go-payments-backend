@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"log/slog"
 	"net/http"
-	"time"
 
 	"github.com/prajat/go-payments-backend/internal/platform/logging"
 )
@@ -85,32 +84,4 @@ func (w *statusRecorder) Write(b []byte) (int, error) {
 // features like flush that our wrapper doesn't implement itself.
 func (w *statusRecorder) Unwrap() http.ResponseWriter {
 	return w.ResponseWriter
-}
-
-// Access logs one line per request when it completes: the method path,
-// status, duration and response size. Server errors are logged as errors.
-func AccessLog(logger *slog.Logger) Middleware {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			start := time.Now()
-			rec := &statusRecorder{ResponseWriter: w}
-			next.ServeHTTP(rec, r)
-
-			if rec.status == 0 {
-				rec.status = http.StatusOK // the handler wrote nothing at all
-			}
-
-			level := slog.LevelInfo
-			if rec.status >= 500 {
-				level = slog.LevelError
-			}
-			logger.LogAttrs(r.Context(), level, "request",
-				slog.String("method", r.Method),
-				slog.String("path", r.URL.Path),
-				slog.Int("status", rec.status),
-				slog.Duration("duration", time.Since(start)),
-				slog.Int("bytes", rec.bytes),
-			)
-		})
-	}
 }
