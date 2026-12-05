@@ -4,6 +4,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/prajat/go-payments-backend/internal/platform/postgres"
 	"github.com/prajat/go-payments-backend/internal/wallet"
 )
@@ -24,4 +25,22 @@ func newStore(t *testing.T) *wallet.Store {
 
 	t.Cleanup(pool.Close)
 	return wallet.NewStore(pool)
+}
+
+// newAccount opens a USD wallet for a new owner, so every test has its own data.
+func newAccount(t *testing.T, s *wallet.Store, name string, side wallet.Direction) uuid.UUID {
+	t.Helper()
+	owner := uuid.New()
+	acc, err := s.CreateAccount(t.Context(), wallet.NewAccount{
+		Kind:          wallet.KindWallet,
+		OwnerID:       &owner,
+		Name:          name,
+		Currency:      "USD",
+		NormalBalance: side,
+	})
+	if err != nil {
+		t.Fatalf("create account %s: %v", name, err)
+	}
+
+	return acc.ID
 }
