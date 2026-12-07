@@ -26,9 +26,11 @@ type errorDetail struct {
 // only place that knows how our errors become HTTP. Clients should branch on
 // the code, never on the message.
 func classify(err error) (int, string) {
-	var reqErr *requestError
-	var valErr *apperr.ValidationError
-	var ruleErr *apperr.RuleError
+	var (
+		reqErr  *requestError
+		valErr  *apperr.ValidationError
+		ruleErr *apperr.RuleError
+	)
 	switch {
 	case errors.As(err, &reqErr):
 		return reqErr.status, reqErr.code
