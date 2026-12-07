@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/prajat/go-payments-backend/internal/platform/postgres"
 	"github.com/prajat/go-payments-backend/internal/wallet/walletdb"
 )
 
@@ -29,9 +31,17 @@ type Transaction struct {
 }
 
 // inTx runs fn inside a database transaction, handling it queries bound to that
-// transaction. it commits when fn return nil, and rolls back otherwise.
+// transaction. it commits when fn return nil, and rolls back otherwise. If the
+// transaction collides with another one, all of it runs again, fn included.
 func (s *Store) inTx(ctx context.Context, fn func(q *walletdb.Queries) error) error {
-	tx, err := s.pool.Begin(ctx)
+	return postgres.Retry(ctx, func() error {
+		return s.tryTx(ctx, fn)
+	})
+}
+
+// tryTx makes one attempt at running fn inside a databse transaction.
+func (s *Store) tryTx(ctx context.Context, fn func(q *walletdb.Queries) error) error {
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}
