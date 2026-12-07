@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/prajat/go-payments-backend/internal/platform/apperr"
 )
 
@@ -40,6 +41,12 @@ type Service struct {
 
 func NewService(store *Store) *Service {
 	return &Service{store: store}
+}
+
+// WithTx returns a Service that does all its work inside tx, the caller's
+// database transaction. See Store.WithTx
+func (s *Service) WithTx(tx pgx.Tx) *Service {
+	return &Service{store: s.store.WithTx(tx)}
 }
 
 // currencyCode matches the shape of an ISO 4217 code, like USD or EUR.
