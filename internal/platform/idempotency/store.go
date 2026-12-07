@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prajat/go-payments-backend/internal/platform/postgres"
+	"github.com/redis/go-redis/v9"
 )
 
 const (
@@ -22,15 +23,17 @@ const (
 	lease = time.Minute
 )
 
-// Store keeps idempotency keys in Postgres.
+// Store keeps idempotency keys in Postgres, the source of truth, with an
+// optional redis cache of completed responses in front of it.
 type Store struct {
-	pool *pgxpool.Pool
+	pool  *pgxpool.Pool
+	cache *redis.Client // nil: no cache
 }
 
 // NewStore returns a store that keeps keys in the idempotency_keys table of
-// pool's database.
-func NewStore(pool *pgxpool.Pool) *Store {
-	return &Store{pool: pool}
+// pool's database. cache may be nil.
+func NewStore(pool *pgxpool.Pool, cache *redis.Client) *Store {
+	return &Store{pool: pool, cache: cache}
 }
 
 // Run runs work once per key. The first request with a key runs work inside a
@@ -38,9 +41,18 @@ func NewStore(pool *pgxpool.Pool) *Store {
 // both commit, or neither does. A retry with the same key and request gets
 // the stored response back, and work doesn't run again.
 func (s *Store) Run(ctx context.Context, k Key, work func(tx pgx.Tx) (Response, error)) (Response, error) {
-	resp, err := s.claim(ctx, k)
-	if err != nil {
+	// The fast path: a retry of a request that completed recently.
+	if resp, err := s.cached(ctx, k); resp.Replayed || err != nil {
 		return resp, err
+	}
+
+	resp, err := s.claim(ctx, k)
+	switch {
+	case err != nil:
+		return Response{}, err
+	case resp.Replayed:
+		s.remember(ctx, k, resp) // so the next retry takes the fast path
+		return resp, nil
 	}
 
 	err = postgres.Retry(ctx, func() error {
@@ -55,6 +67,7 @@ func (s *Store) Run(ctx context.Context, k Key, work func(tx pgx.Tx) (Response, 
 		return Response{}, err
 	}
 
+	s.remember(ctx, k, resp)
 	return resp, nil
 }
 

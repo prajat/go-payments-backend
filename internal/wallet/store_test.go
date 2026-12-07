@@ -5,13 +5,14 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prajat/go-payments-backend/internal/platform/postgres"
 	"github.com/prajat/go-payments-backend/internal/wallet"
 )
 
-// newStore connects to the database in WALLET_TEST_DATABASE_URL. without it the
+// newPool connects to the database in WALLET_TEST_DATABASE_URL. without it the
 // test is skipped, so go test ./... still passes on a machine without Docker.
-func newStore(t *testing.T) *wallet.Store {
+func newPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	dsn := os.Getenv("WALLET_TEST_DATABASE_URL")
 	if dsn == "" {
@@ -24,7 +25,13 @@ func newStore(t *testing.T) *wallet.Store {
 	}
 
 	t.Cleanup(pool.Close)
-	return wallet.NewStore(pool)
+	return pool
+}
+
+// newStore returns a Store on the test dsatabase.
+func newStore(t *testing.T) *wallet.Store {
+	t.Helper()
+	return wallet.NewStore(newPool(t))
 }
 
 // newAccount opens a USD wallet for a new owner, so every test has its own data.
