@@ -19,7 +19,7 @@ type errorDetail struct {
 	Code      string            `json:"code"`
 	Message   string            `json:"message"`
 	RequestID string            `json:"request_id,omitempty"`
-	Fields    map[string]string `json:"feilds,omitempty"`
+	Fields    map[string]string `json:"fields,omitempty"`
 }
 
 // classify maps an error to HTTP status and a stable error code. It's the

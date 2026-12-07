@@ -41,7 +41,10 @@ func (s *Store) inTx(ctx context.Context, fn func(q *walletdb.Queries) error) er
 
 // tryTx makes one attempt at running fn inside a databse transaction.
 func (s *Store) tryTx(ctx context.Context, fn func(q *walletdb.Queries) error) error {
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+	// Our row locks rely on READ COMMITED: every statement sees all the work
+	// commited before it started, even work we just waited for. Ask for it,
+	// so a diff default on the server can't quietly break that.
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}
