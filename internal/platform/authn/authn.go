@@ -4,14 +4,21 @@
 package authn
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
+	"log/slog"
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
 	"github.com/prajat/go-payments-backend/internal/platform/apperr"
+	"github.com/prajat/go-payments-backend/internal/platform/httpx"
+	"github.com/prajat/go-payments-backend/internal/platform/logging"
 )
 
 // who issues access tokens, and who they're for. a token for another issuer
@@ -57,4 +64,62 @@ func NewVerifier(key ed25519.PublicKey) *Verifier {
 			jwt.WithLeeway(30*time.Second), // clocks on different servers drift
 		),
 	}
+}
+
+// Verify checks token's signature and claims, and returns the ID of the user
+// it was issued to. Any problem is an ErrInvalidToken, with the details.
+func (v *Verifier) Verify(token string) (uuid.UUID, error) {
+	var claims jwt.RegisteredClaims
+	_, err := v.parser.ParseWithClaims(token, &claims, func(t *jwt.Token) (any, error) {
+		if kid, _ := t.Header["kid"].(string); kid != v.keyID {
+			return nil, fmt.Errorf("unknown key ID %q", kid)
+		}
+		return v.key, nil
+	})
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("%w: %w", ErrInvalidToken, err)
+	}
+
+	id, err := uuid.Parse(claims.Subject)
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("%w: subject %q is not a user ID", ErrInvalidToken, claims.Subject)
+	}
+
+	return id, nil
+}
+
+type userIDKey struct{}
+
+// Require is middleware that onlylets request with valid access token
+// through, sent as Authorization: Bearer <token>. Handlers behind it get the
+// caller's ID from UserId.
+func (v *Verifier) Require(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		scheme, token, _ := strings.Cut(r.Header.Get("Authorization"), " ")
+		if !strings.EqualFold(scheme, "Bearer") || token == "" {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			httpx.Error(w, r, ErrMissingToken)
+			return
+		}
+
+		id, err := v.Verify(token)
+		if err != nil {
+			// The client only learns that the token is no good. the log says why
+			slog.InfoContext(r.Context(), "access token refused", "err", err)
+			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+			httpx.Error(w, r, ErrInvalidToken)
+			return
+		}
+
+		ctx := context.WithValue(r.Context(), userIDKey{}, id)
+		ctx = logging.With(ctx, slog.String("user_id", id.String()))
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// UserID returns the ID of the user who sent the request, as Require stored
+// it in ctx.
+func UserID(ctx context.Context) (uuid.UUID, bool) {
+	id, ok := ctx.Value(userIDKey{}).(uuid.UUID)
+	return id, ok
 }
