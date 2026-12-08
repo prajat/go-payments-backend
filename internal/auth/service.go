@@ -153,8 +153,8 @@ func (s *Service) issue(ctx context.Context, q *authdb.Queries, userID, family u
 	return Tokens{Access: access, ExpiresIn: s.signer.ttl, Refresh: refresh}, nil
 }
 
-// Refresh trades a refresh token for a new pair, and retries the old one, so
-// each refresh token works once, If a retired token comes back, two parties
+// Refresh trades a refresh token for a new pair, and retires the old one, so
+// each refresh token works once. If a retired token comes back, two parties
 // hold copies of it, and we can't tell which one is the thief: we revoke its
 // whole family, and the user logs in again.
 func (s *Service) Refresh(ctx context.Context, token string) (Tokens, error) {
@@ -162,11 +162,10 @@ func (s *Service) Refresh(ctx context.Context, token string) (Tokens, error) {
 	if err != nil {
 		return Tokens{}, fmt.Errorf("begin: %w", err)
 	}
-
 	defer tx.Rollback(ctx)
 	q := s.q.WithTx(tx)
 
-	// The row lock makes two refreshes with same token take turns: the
+	// The row lock makes two refreshes with the same token take turns: the
 	// second one sees that the first one rotated it.
 	old, err := q.GetRefreshTokenForUpdate(ctx, hashToken(token))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -179,7 +178,7 @@ func (s *Service) Refresh(ctx context.Context, token string) (Tokens, error) {
 	switch {
 	case old.RevokedAt.Valid || !old.ExpiresAt.After(time.Now()):
 		return Tokens{}, ErrInvalidRefreshToken
-	case old.RevokedAt.Valid:
+	case old.RotatedAt.Valid:
 		// Reuse. Revoke the family, and commit that, even though we fail.
 		n, err := q.RevokeFamily(ctx, old.FamilyID)
 		if err != nil {
@@ -188,8 +187,8 @@ func (s *Service) Refresh(ctx context.Context, token string) (Tokens, error) {
 		if err := tx.Commit(ctx); err != nil {
 			return Tokens{}, fmt.Errorf("commit: %w", err)
 		}
-		slog.WarnContext(ctx, "refresh token reused, family revoked", "user_id", old.UserID, "family_id", old.FamilyID,
-			"revoked", n)
+		slog.WarnContext(ctx, "refresh token reused, family revoked",
+			"user_id", old.UserID, "family_id", old.FamilyID, "revoked", n)
 		return Tokens{}, ErrInvalidRefreshToken
 	}
 
@@ -204,7 +203,6 @@ func (s *Service) Refresh(ctx context.Context, token string) (Tokens, error) {
 	if err := tx.Commit(ctx); err != nil {
 		return Tokens{}, fmt.Errorf("commit: %w", err)
 	}
-
 	return tokens, nil
 }
 
