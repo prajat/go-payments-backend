@@ -20,9 +20,12 @@ migrate-new:
 
 .PHONY: generate test
 
-# Regenerate teh Go code for every service's SQL queries.
+# Regenerate the Go code for every service's SQL queries and for our
+# protobuf contracts, as long as they pass buf's lint rules.
 generate:
 	@sqlc generate
+	@buf lint
+	@buf generate
 
 # Integration tests use the local docker postgres. without this skip.
 WALLET_TEST_DATABASE_URL ?= postgres://payments:payments@localhost:5432/wallet?sslmode=disable
