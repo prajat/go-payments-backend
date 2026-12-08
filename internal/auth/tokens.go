@@ -2,7 +2,10 @@ package auth
 
 import (
 	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/pem"
 	"fmt"
 	"os"
@@ -73,4 +76,20 @@ func ReadPrivateKey(path string) (ed25519.PrivateKey, error) {
 		return nil, fmt.Errorf("%s: a %T, not an Ed25519 key", path, key)
 	}
 	return ed, nil
+}
+
+// newRefreshToken returns a refresh token: 32 random bytes, which is 256
+// bits that nobody can guess, as 43 URL-safe characters.
+func newRefreshToken() string {
+	b := make([]byte, 32)
+	rand.Read(b)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// hashToken is how a refresh token is stored and looked up. Unlike a
+// password, the token is random and long, so a fast hash is enough: there's
+// nothing to guess, even with the hash in hand.
+func hashToken(token string) []byte {
+	sum := sha256.Sum256([]byte(token))
+	return sum[:]
 }
