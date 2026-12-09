@@ -156,7 +156,7 @@ func ReadPublicKey(path string) (ed25519.PublicKey, error) {
 
 	key, err := x509.ParsePKIXPublicKey(block.Bytes)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", err)
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 
 	ed, ok := key.(ed25519.PublicKey)
