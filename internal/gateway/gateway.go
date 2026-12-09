@@ -1,0 +1,74 @@
+// Package gateway is the payments API's front door. It routes requests to
+// our service, and holds no business rules: the services decide everything.
+package gateway
+
+import (
+	"log/slog"
+	"net/http"
+	"net/url"
+	"time"
+
+	"github.com/prajat/go-payments-backend/internal/platform/authn"
+	"github.com/prajat/go-payments-backend/internal/platform/httpx"
+	"github.com/prajat/go-payments-backend/internal/wallet/walletclient"
+	"github.com/redis/go-redis/v9"
+)
+
+// Config is what the gateway needs: services, token checks and limits.
+type Config struct {
+	AuthURL   *url.URL             // the auth service, over HTTP
+	Wallet    *walletclient.Client // the wallet service, over gRPC
+	Verifier  *authn.Verifier
+	Redis     *redis.Client // the rate limiter's buckets
+	IPLimit   int           // rpm from one IP address, to public routes
+	UserLimit int           // rpm from one user
+	Origins   []string      // browser apps that may calls us
+	Logger    *slog.Logger
+}
+
+// How long each service gets to answer. Auth hashes passwords, slowly.
+const (
+	authTimeout   = 5 * time.Second
+	walletTimeout = 3 * time.Second
+)
+
+// New returns the gateway's handler.
+func New(cfg Config) http.Handler {
+	byIP := NewLimiter(cfg.Redis, cfg.IPLimit, time.Minute).Middleware(clientIP)
+	byUser := NewLimiter(cfg.Redis, cfg.UserLimit, time.Minute).Middleware(userID)
+
+	// Public routes are limited per IP. Private ones need a token first.
+	public := func(d time.Duration, h http.Handler) http.Handler {
+		return httpx.Chain(h, byIP, timeout(d))
+	}
+	private := func(d time.Duration, h http.Handler) http.Handler {
+		return httpx.Chain(h, cfg.Verifier.Require, byUser, timeout(d))
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		httpx.WriteJSON(w, r, http.StatusOK, map[string]string{"status": "ok"})
+	})
+
+	auth := newProxy(cfg.AuthURL)
+	mux.Handle("POST /v1/auth/register", public(authTimeout, auth))
+	mux.Handle("POST /v1/auth/login", public(authTimeout, auth))
+	mux.Handle("POST /v1/auth/refresh", public(authTimeout, auth))
+	mux.Handle("/v1/auth/", private(authTimeout, auth))
+
+	wallet := &walletAPI{client: cfg.Wallet}
+	mux.Handle("POST /v1/wallets", private(walletTimeout, rpc(wallet.create)))
+	mux.Handle("GET /v1/wallets/{id}", private(walletTimeout, rpc(wallet.get)))
+	mux.Handle("GET /v1/wallets/{id}/balance", private(walletTimeout, rpc(wallet.balance)))
+	mux.Handle("POST /v1/wallets/{id}/deposits", private(walletTimeout, rpc(wallet.deposit)))
+	mux.Handle("POST /v1/transfers", private(walletTimeout, rpc(wallet.transfer)))
+	mux.HandleFunc("/", httpx.NotFound)
+
+	return httpx.Chain(mux,
+		httpx.RequestID,
+		httpx.AccessLog(cfg.Logger),
+		httpx.Recover(cfg.Logger),
+		cors(cfg.Origins),
+		limitBody(64<<10),
+	)
+}
