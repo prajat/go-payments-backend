@@ -1,6 +1,7 @@
 package wallet_test
 
 import (
+	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -8,22 +9,47 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/prajat/go-payments-backend/internal/auth"
+	"github.com/prajat/go-payments-backend/internal/platform/authn"
 	"github.com/prajat/go-payments-backend/internal/platform/idempotency"
 	"github.com/prajat/go-payments-backend/internal/wallet"
 )
 
-// newAPI returns the wallet API on the test database, wired up like main does,
-// without the Redis cache: Postgres alone must get idempotency right.
-func newAPI(t *testing.T) http.Handler {
+// testAPI is the wallet API on the test databse, behind authn.Require, and
+// without the redis cache: postgres alone must get idempotency right.
+type testAPI struct {
+	api    http.Handler
+	signer *auth.Signer
+}
+
+func newAPI(t *testing.T) testAPI {
 	t.Helper()
 	pool := newPool(t)
 	svc := wallet.NewService(wallet.NewStore(pool))
 	mux := http.NewServeMux()
 	wallet.NewHandler(svc, idempotency.NewStore(pool, nil)).Register(mux)
+	pub, key, _ := ed25519.GenerateKey(nil)
 
-	return mux
+	return testAPI{
+		api:    authn.NewVerifier(pub).Require(mux),
+		signer: auth.NewSigner(key, time.Minute),
+	}
+}
+
+// user returns the API as a new user sees it, with their acccess token.
+func (a testAPI) user(t *testing.T) http.Handler {
+	t.Helper()
+	token, err := a.signer.Issue(uuid.New(), time.Now())
+	if err != nil {
+		t.Fatalf("issue token: %v", err)
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Header.Set("Authorization", "Bearer "+token)
+		a.api.ServeHTTP(w, r)
+	})
 }
 
 // call sends one request to api, and returns the recorded response. Each call

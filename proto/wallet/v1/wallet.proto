@@ -42,35 +42,35 @@ message Wallet {
 }
 
 message GetWalletRequest {
-    string wallet_id = 1;
+  string wallet_id = 1;
 }
 
 message GetWalletResponse {
-    Wallet wallet = 1;
+  Wallet wallet = 1;
 }
 
 message GetBalanceRequest {
-    string wallet_id = 1;
+  string wallet_id = 1;
 }
 
 message GetBalanceResponse {
-    string wallet_id = 1;
-    Money balance = 2;
+  string wallet_id = 1;
+  Money balance = 2;
 }
 
 message TransferRequest {
-    // Chosen by the caller, unique per transfer: 1 to 255 characters. Send the
-    // same key again to retry safely.
-    string idempotency_key = 1;
-    string from_wallet_id = 2;
-    string to_wallet_id = 3;
-    Money amount = 4;
+  // Chosen by the caller, unique per transfer: 1 to 255 characters. Send the
+  // same key again to retry safely.
+  string idempotency_key = 1;
+  string from_wallet_id = 2;
+  string to_wallet_id = 3;
+  Money amount = 4;
 }
 
 message TransferResponse {
-    string transaction_id = 1;
-    string from_wallet_id = 2;
-    string to_wallet_id = 3;
-    Money amount = 4;
-    google.protobuf.Timestamp create_time = 5;
+  string transaction_id = 1;
+  string from_wallet_id = 2;
+  string to_wallet_id = 3;
+  Money amount = 4;
+  google.protobuf.Timestamp create_time = 5;
 }
