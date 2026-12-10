@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net"
 	"net/http"
 	"strconv"
 	"time"
 
+	"github.com/prajat/go-payments-backend/internal/platform/authn"
 	"github.com/prajat/go-payments-backend/internal/platform/httpx"
 	"github.com/redis/go-redis/v9"
 )
@@ -76,4 +78,19 @@ func (l *Limiter) Middleware(key func(*http.Request) string) httpx.Middleware {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// clientIP keys public routes on the client's IP address.
+func clientIP(r *http.Request) string {
+	ip, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		ip = r.RemoteAddr
+	}
+	return "ip:" + ip
+}
+
+// userID keys private routes on the user that authn.Require found.
+func userID(r *http.Request) string {
+	id, _ := authn.UserID(r.Context())
+	return "user:" + id.String()
 }
