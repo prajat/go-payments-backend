@@ -6,12 +6,12 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
@@ -52,7 +52,7 @@ func (r *Relay) PublishBatch(ctx context.Context) (int, error) {
 	// another relay has locked, so several instances share the work, and
 	// never publish the same rows at the same time.
 	rows, _ := tx.Query(ctx, `
-		SELECT seq, event_id, subject, payload, trace_context FROM outbox
+		SELECT seq, event_id, subject, payload FROM outbox
 		WHERE published_at IS NULL
 		ORDER BY seq
 		LIMIT $1
@@ -65,8 +65,10 @@ func (r *Relay) PublishBatch(ctx context.Context) (int, error) {
 	var published []int64
 	var pubErr error
 	for _, m := range batch {
-		if pubErr = r.publish(ctx, m); pubErr != nil {
-			break // stop here, so no event overtakes this one
+		if _, pubErr = r.js.Publish(ctx, m.Subject, m.Payload, jetstream.WithMsgID(m.EventID.String())); pubErr != nil {
+			// stop here, so no event overtakes this one
+			pubErr = fmt.Errorf("outbox: publish %s: %w", m.EventID, err)
+			break
 		}
 		published = append(published, m.Seq)
 	}
@@ -84,11 +86,38 @@ func (r *Relay) PublishBatch(ctx context.Context) (int, error) {
 	return len(published), pubErr
 }
 
-// publish sends m to JetStream.
-func (r *Relay) publish(ctx context.Context, m message) error {
-	msg := &nats.Msg{Subject: m.Subject, Data: m.Payload, Header: nats.Header{}}
-	if _, err := r.js.PublishMsg(ctx, msg, jetstream.WithMsgID(m.EventID.String())); err != nil {
-		return fmt.Errorf("outbox: publish %s: %w", m.EventID, err)
+// Run publishes events until ctx is canceled. After a full batch, it goes
+// again right away. Otherwise it waits: until Postgres says there are new
+// events, or for a while that doubles each time there's nothing to do.
+func (r *Relay) Run(ctx context.Context) {
+	r.logger.Info("outbox relay started", "batch_size", r.BatchSize)
+	wake := make(chan struct{}, 1)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	wg.Go(func() { r.listen(ctx, wake) })
+
+	const minWait = 50 * time.Millisecond
+	wait := minWait
+	for {
+		n, err := r.PublishBatch(ctx)
+		if err != nil && ctx.Err() == nil {
+			r.logger.Warn("outbox relay: publish failed, will retry", "err", err)
+		}
+		if n == r.BatchSize {
+			wait = minWait
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-wake:
+			wait = minWait
+		case <-time.After(wait):
+			wait = min(wait*2, r.MaxWait)
+		}
 	}
-	return nil
+}
+
+func (r *Relay) listen(ctx context.Context, wake chan<- struct{}) {
+
 }
