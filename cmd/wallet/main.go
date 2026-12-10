@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/nats-io/nats.go/jetstream"
 	walletv1 "github.com/prajat/go-payments-backend/gen/wallet/v1"
 	"github.com/prajat/go-payments-backend/internal/platform/authn"
 	"github.com/prajat/go-payments-backend/internal/platform/config"
@@ -20,9 +21,11 @@ import (
 	"github.com/prajat/go-payments-backend/internal/platform/httpx"
 	"github.com/prajat/go-payments-backend/internal/platform/idempotency"
 	"github.com/prajat/go-payments-backend/internal/platform/logging"
+	"github.com/prajat/go-payments-backend/internal/platform/natsx"
 	"github.com/prajat/go-payments-backend/internal/platform/postgres"
 	"github.com/prajat/go-payments-backend/internal/platform/redis"
 	"github.com/prajat/go-payments-backend/internal/wallet"
+	"github.com/prajat/go-payments-backend/internal/wallet/walletevents"
 	grpchealth "google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/reflection"
@@ -69,6 +72,25 @@ func main() {
 		logger.Info("connected to redis")
 	}
 
+	// NATS, for events. Like Postgresm and unlike Redis, it must be there when
+	// we start: the stream has to exist.
+	nc, err := natsx.Connect(cfg.NATSURL, "wallet", logger)
+	if err != nil {
+		logger.Error("connect to nats", "err", err)
+		os.Exit(1)
+	}
+	logger.Info("connected to nats", "url", nc.ConnectedUrl())
+	js, err := jetstream.New(nc)
+	if err != nil {
+		logger.Error("jetstream", "err", err)
+		os.Exit(1)
+	}
+
+	if err := natsx.EnsureStream(context.Background(), js, walletevents.StreamConfig(cfg.NATSReplicas)); err != nil {
+		logger.Error("create stream", "err", err)
+		os.Exit(1)
+	}
+
 	// The auth service's public key: enough to check access tokesn, and
 	// useless for making them.
 	pub, err := authn.ReadPublicKey(cfg.PublicKeyFile)
@@ -108,6 +130,8 @@ func main() {
 	// access token, except health checks.
 	public := healthpb.Health_ServiceDesc.ServiceName
 	grpcSrv := grpcx.NewServer(logger, verifier.UnaryInterceptor(public))
+	walletAPI := wallet.NewGRPCServer(svc, keys)
+	walletAPI.Events = js // for now
 	walletv1.RegisterWalletServiceServer(grpcSrv, wallet.NewGRPCServer(svc, keys))
 	healthSrv := grpchealth.NewServer()
 	healthpb.RegisterHealthServer(grpcSrv, healthSrv)
@@ -177,8 +201,9 @@ func main() {
 	wg.Wait()
 	logger.Info("servers stopped")
 
-	// Close the pool last: requests that were still finishing needed it.
+	// Close the connections last: requests that were still finishing needed them.
+	nc.Close()
 	pool.Close()
 	rdb.Close()
-	logger.Info("database pool and redis client closed")
+	logger.Info("nats, database pool and redis client closed")
 }

@@ -6,13 +6,16 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/nats-io/nats.go/jetstream"
 	walletv1 "github.com/prajat/go-payments-backend/gen/wallet/v1"
 	"github.com/prajat/go-payments-backend/internal/platform/apperr"
 	"github.com/prajat/go-payments-backend/internal/platform/authn"
 	"github.com/prajat/go-payments-backend/internal/platform/idempotency"
+	"github.com/prajat/go-payments-backend/internal/wallet/walletevents"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -24,6 +27,8 @@ type GRPCServer struct {
 	walletv1.UnimplementedWalletServiceServer
 	svc  *Service
 	keys *idempotency.Store
+
+	Events jetstream.JetStream // where transfers are published, if set
 }
 
 // NewGRPCServer returns a GRPC server that serves svc. Transfers run once per
@@ -150,6 +155,18 @@ func (s *GRPCServer) Transfer(ctx context.Context, req *walletv1.TransferRequest
 	})
 	if err != nil {
 		return nil, err
+	}
+
+	// The obvious way: the transfer has committed, so now we can tell everyone.
+	if s.Events != nil {
+		data, err := protojson.Marshal(resp)
+		if err != nil {
+			return nil, err
+		}
+		subject := walletevents.Subject(walletevents.TransferCompleted)
+		if _, err := s.Events.Publish(ctx, subject, data); err != nil {
+			return nil, err
+		}
 	}
 
 	return resp, nil
