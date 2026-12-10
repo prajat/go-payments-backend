@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prajat/go-payments-backend/internal/platform/apperr"
 	"github.com/prajat/go-payments-backend/internal/wallet/walletdb"
+	"github.com/prajat/go-payments-backend/internal/wallet/walletevents"
 )
 
 // The generated models double as our domain types for now. The aliases mean
@@ -64,9 +65,18 @@ func (s *Store) WithTx(tx pgx.Tx) *Store {
 	return &Store{pool: s.pool, q: s.q.WithTx(tx), tx: tx}
 }
 
-// CreateAccount opens a new account. OwnerID is nil for sysytem accounts.
+// CreateAccount opens a new account. OwnerID is nil for sysytem accounts. A
+// new wallet is an event, written in the same transaction.
 func (s *Store) CreateAccount(ctx context.Context, a NewAccount) (Account, error) {
-	acc, err := s.q.CreateAccount(ctx, a)
+	var acc Account
+	err := s.inTx(ctx, func(q *walletdb.Queries) error {
+		var err error
+		acc, err := q.CreateAccount(ctx, a)
+		if err != nil || acc.Kind != KindWallet {
+			return err
+		}
+		return enqueue(ctx, q, walletevents.WalletCreated, acc.ID, eventWallet(acc))
+	})
 	if isUniqueViolation(err) {
 		return Account{}, ErrAccountExists
 	}

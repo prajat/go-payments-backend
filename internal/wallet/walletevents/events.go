@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/nats-io/nats.go/jetstream"
 )
 
@@ -44,4 +45,29 @@ func StreamConfig(replicas int) jetstream.StreamConfig {
 		// acknowledged, and dropped: publishing twice stores it once.
 		Duplicates: 10 * time.Minute,
 	}
+}
+
+// Wallet is a wallet, as events describe it,
+type Wallet struct {
+	ID       uuid.UUID `json:"id"`
+	OwnerID  uuid.UUID `json:"owner_id"`
+	Currency string    `json:"currency"`
+}
+
+// Deposit is the data of a deposit.completed event: money came into a walelt
+// from outside.
+type Deposit struct {
+	TransactionID uuid.UUID `json:"transaction_id"`
+	Wallet        Wallet    `json:"wallet"`
+	Amount        int64     `json:"amount"` // minor units of the wallet's currency.
+
+}
+
+// Transfer is the data of a transfer.completed event: money from one
+// wallet to another.
+type Transfer struct {
+	TransactionID uuid.UUID `json:"transaction_id"`
+	From          Wallet    `json:"from"`
+	To            Wallet    `json:"to"`
+	Amount        int64     `json:"amount"`
 }

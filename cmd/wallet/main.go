@@ -130,8 +130,6 @@ func main() {
 	// access token, except health checks.
 	public := healthpb.Health_ServiceDesc.ServiceName
 	grpcSrv := grpcx.NewServer(logger, verifier.UnaryInterceptor(public))
-	walletAPI := wallet.NewGRPCServer(svc, keys)
-	walletAPI.Events = js // for now
 	walletv1.RegisterWalletServiceServer(grpcSrv, wallet.NewGRPCServer(svc, keys))
 	healthSrv := grpchealth.NewServer()
 	healthpb.RegisterHealthServer(grpcSrv, healthSrv)
