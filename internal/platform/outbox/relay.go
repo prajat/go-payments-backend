@@ -118,6 +118,42 @@ func (r *Relay) Run(ctx context.Context) {
 	}
 }
 
+// listen sends to wake whenever Postgres notifies the outbox channel, which
+// a trigger does each time a transaction that wrote events commints. If the
+// connection fails, Run still polls, and listen connects again.
 func (r *Relay) listen(ctx context.Context, wake chan<- struct{}) {
+	for ctx.Err() == nil {
+		err := r.waitForNotifications(ctx, wake)
+		if ctx.Err() != nil {
+			return
+		}
+		r.logger.Warn("outbox relay: kisten failed, polling only", "err", err)
+		select {
+		case <-ctx.Done():
+		case <-time.After(5 * time.Second):
+		}
+	}
+}
 
+func (r *Relay) waitForNotifications(ctx context.Context, wake chan<- struct{}) error {
+	pc, err := r.pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	// a listening connection can't go back to pool: its ours for good.
+	conn := pc.Conn()
+	defer conn.Close(context.Background())
+
+	if _, err := conn.Exec(ctx, "LISTEN outbox"); err != nil {
+		return err
+	}
+	for {
+		if _, err := conn.WaitForNotification(ctx); err != nil {
+			return err
+		}
+		select {
+		case wake <- struct{}{}:
+		default: // a wake-up is already waiting
+		}
+	}
 }
