@@ -22,6 +22,7 @@ import (
 	"github.com/prajat/go-payments-backend/internal/platform/idempotency"
 	"github.com/prajat/go-payments-backend/internal/platform/logging"
 	"github.com/prajat/go-payments-backend/internal/platform/natsx"
+	"github.com/prajat/go-payments-backend/internal/platform/outbox"
 	"github.com/prajat/go-payments-backend/internal/platform/postgres"
 	"github.com/prajat/go-payments-backend/internal/platform/redis"
 	"github.com/prajat/go-payments-backend/internal/wallet"
@@ -157,6 +158,12 @@ func main() {
 	// Forget expired idempotency keys, once an hour.
 	go keys.Cleanup(ctx, time.Hour)
 
+	// The outbox relay publishes our events. It has a context of its own, so
+	// it keeps publishing while the servers drain, and stops after them.
+	relayCtx, stopRelay := context.WithCancel(context.Background())
+	var relay sync.WaitGroup
+	relay.Go(func() { outbox.NewRelay(pool, js, logger).Run(relayCtx) })
+
 	go func() {
 		logger.Info("wallet service listening", "addr", srv.Addr)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -198,6 +205,12 @@ func main() {
 	})
 	wg.Wait()
 	logger.Info("servers stopped")
+
+	// Then the realy. A batch it was in the middle of rolls back, and goes
+	// out on the next start: at least once.
+	stopRelay()
+	relay.Wait()
+	logger.Info("outbox relay stopped")
 
 	// Close the connections last: requests that were still finishing needed them.
 	nc.Close()
