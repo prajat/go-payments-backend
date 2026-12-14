@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/prajat/go-payments-backend/internal/platform/apperr"
+	"github.com/prajat/go-payments-backend/internal/platform/authn"
 	"github.com/prajat/go-payments-backend/internal/platform/httpx"
 	"github.com/prajat/go-payments-backend/internal/platform/idempotency"
 )
@@ -65,11 +66,41 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) error {
 	if err := v.Err(); err != nil {
 		return err
 	}
-
+	user, _ := authn.UserID(r.Context())
+	nt := NewTransfer{UserID: user, IdempotencyKey: key, FromWalletID: from, ToWalletID: to,
+		Amount: req.Amount, Currency: req.Currency}
+	t, created, err := h.store.Create(r.Context(), nt)
+	if err != nil {
+		return err
+	}
+	if !created {
+		// A retry: the same request gets the same transfer.
+		if t.From != from || t.To != to || t.Amount != req.Amount || t.Currency != req.Currency {
+			return idempotency.ErrKeyReused
+		}
+		w.Header().Set(idempotency.ReplayedHeader, "true")
+	}
+	w.Header().Set("Location", "/v1/transfers"+t.ID.String())
+	httpx.WriteJSON(w, r, http.StatusAccepted, t)
+	if created {
+		h.wake()
+	}
 	return nil
 }
 
 func (h *Handler) get(w http.ResponseWriter, r *http.Request) error {
-
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		return ErrTransferNotFound
+	}
+	t, err := h.store.Get(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	// Other people's transfers don't exist.
+	if user, _ := authn.UserID(r.Context()); t.UserID != user {
+		return ErrTransferNotFound
+	}
+	httpx.WriteJSON(w, r, http.StatusOK, t)
 	return nil
 }

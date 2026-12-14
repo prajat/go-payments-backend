@@ -30,11 +30,12 @@ generate:
 # Integration tests use the local docker postgres. without this skip.
 WALLET_TEST_DATABASE_URL ?= postgres://payments:payments@localhost:5432/wallet?sslmode=disable
 AUTH_TEST_DATABASE_URL ?= postgres://payments:payments@localhost:5432/auth?sslmode=disable
+TRANSFER_TEST_DATABASE_URL ?= postgres://payments:payments@localhost:5432/transfer?sslmode=disable
 # Redis database 1, so tests never touch the services' data in database 0.
 REDIS_TEST_URL ?= redis://localhost:6379/1
 # Tests create streams of thier own, with random names, and deletes them.
 NATS_TEST_URL ?= nats://localhost:4222
-export WALLET_TEST_DATABASE_URL AUTH_TEST_DATABASE_URL REDIS_TEST_URL NATS_TEST_URL
+export WALLET_TEST_DATABASE_URL AUTH_TEST_DATABASE_URL TRANSFER_TEST_DATABASE_URL REDIS_TEST_URL NATS_TEST_URL
 
 # Run part of the suite with PKGS=./internal/wallet TESTFLAGS='-run Transfer'.
 PKGS ?= ./...
@@ -42,7 +43,7 @@ PKGS ?= ./...
 test:
 	@go test -count=1 $(TESTFLAGS) $(PKGS)
 
-.PHONY: run-wallet run-auth run-gateway keys
+.PHONY: run-wallet run-auth run-gateway run-transfer keys
 
 # Run the wallet service against the local databse, stamped with a git version.
 VERSION ?= $(shell git describe --always --dirty)
@@ -57,10 +58,15 @@ run-auth:
 	@AUTH_DATABASE_URL="postgres://payments:payments@localhost:5432/auth?sslmode=disable" \
 		AUTH_PRIVATE_KEY_FILE=secrets/auth_ed25519.pem ./bin/auth
 
-# The public API on port 8080, in front of the other two.
+# The public API on port 8080, in front of the others.
 run-gateway:
 	@go build -ldflags "-X main.version=$(VERSION)" -o bin/gateway ./cmd/gateway
 	@GATEWAY_AUTH_PUBLIC_KEY_FILE=secrets/auth_ed25519.pub.pem ./bin/gateway
+
+run-transfer:
+	@go build -ldflags "-X main.version=$(VERSION)" -o bin/transfer ./cmd/transfer
+	@TRANSFER_TEST_DATABASE_URL="postgres://payments:payments@localhost:5432/transfer?sslmode=disable" \
+		TRANSFER_AUTH_PUBLIC_KEY_FILE=secrets/auth_ed25519.pub.pem ./bin/transfer
 
 # A new Ed25519 key pair for signing access tokens, readable only by you. The
 # auth service gets the private key, every other service the public one.
