@@ -36,7 +36,8 @@ const serviceConfig = `{
 	}, {
 		"name": [
 			{"service": "wallet.v1.WalletService", "method": "Transfer"},
-			{"service": "wallet.v1.WalletService", "method": "Deposit"}
+			{"service": "wallet.v1.WalletService", "method": "Deposit"},
+			{"service": "wallet.v1.HoldService"}
 		],
 		"retryPolicy": {
 			"maxAttempts": 3,
@@ -53,6 +54,7 @@ const serviceConfig = `{
 // your service starts, and share it.
 type Client struct {
 	walletv1.WalletServiceClient
+	walletv1.HoldServiceClient
 	conn *grpc.ClientConn
 }
 
@@ -74,7 +76,11 @@ func New(target string, timeout time.Duration, opts ...grpc.DialOption) (*Client
 		return nil, fmt.Errorf("wallet client: %w", err)
 	}
 
-	return &Client{WalletServiceClient: walletv1.NewWalletServiceClient(conn), conn: conn}, nil
+	return &Client{
+		WalletServiceClient: walletv1.NewWalletServiceClient(conn),
+		HoldServiceClient:   walletv1.NewHoldServiceClient(conn),
+		conn:                conn,
+	}, nil
 }
 
 // Close closes the connection to the wallet service.
