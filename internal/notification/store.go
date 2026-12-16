@@ -62,5 +62,5 @@ func (s *Store) DeadLetters(ctx context.Context) ([]DeadLetter, error) {
 
 // Replayed marks a dead letter as handled after all.
 func (s *Store) Replayed(ctx context.Context, d DeadLetter) error {
-	return nil
+	return s.q.MarkReplayed(ctx, notificationdb.MarkReplayedParams{Stream: d.Stream, Seq: d.Seq})
 }
