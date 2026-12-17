@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/prajat/go-payments-backend/internal/platform/events"
+	"github.com/prajat/go-payments-backend/internal/platform/telemetry"
 	"github.com/prajat/go-payments-backend/internal/wallet/walletdb"
 	"github.com/prajat/go-payments-backend/internal/wallet/walletevents"
 )
@@ -27,6 +28,8 @@ func enqueue(ctx context.Context, q *walletdb.Queries, typ string, aggregate uui
 		EventID: evt.ID,
 		Subject: walletevents.Subject(typ),
 		Payload: payload,
+		// The trace this event belongs to: the relay continues it.
+		TraceContext: telemetry.Carry(ctx),
 	})
 	if err != nil {
 		return fmt.Errorf("enqueue event %s: %w", typ, err)

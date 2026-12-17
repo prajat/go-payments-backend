@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prajat/go-payments-backend/internal/platform/events"
+	"github.com/prajat/go-payments-backend/internal/platform/telemetry"
 	"github.com/prajat/go-payments-backend/internal/transfer/transferdb"
 	"github.com/prajat/go-payments-backend/internal/transfer/transferevents"
 )
@@ -29,6 +30,9 @@ func NewStore(pool *pgxpool.Pool) *Store {
 // Create stores a pending transfer, once per idempotency key. if the key was
 // used before, it returns that transfer, and false.
 func (s *Store) Create(ctx context.Context, nt NewTransfer) (Transfer, bool, error) {
+	// The saga runs later, in steps that continue this request's trace.
+	nt.TraceContext = telemetry.Carry(ctx)
+
 	row, err := s.q.CreateTransfer(ctx, nt)
 	if err == nil {
 		return fromRow(row), true, nil
@@ -179,5 +183,7 @@ func enqueue(ctx context.Context, q *transferdb.Queries, t Transfer) error {
 		EventID: evt.ID,
 		Subject: transferevents.Subject(typ),
 		Payload: payload,
+		// the trace of the step that finished saga.
+		TraceContext: telemetry.Carry(ctx),
 	})
 }

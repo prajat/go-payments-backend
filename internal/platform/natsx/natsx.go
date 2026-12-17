@@ -61,3 +61,6 @@ func EnsureStream(ctx context.Context, js jetstream.JetStream, cfg jetstream.Str
 
 	return nil
 }
+
+// HeaderCarrier lets Opentelemetry read and write a message's headers: Get
+// and Set come with nats.Header, and Keys lists them.
