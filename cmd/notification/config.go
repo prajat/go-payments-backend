@@ -30,7 +30,7 @@ func loadConfig(env *config.Env) (Config, error) {
 		HTTPAddr:        env.String("NOTIFICATION_HTTP_ADDR", ":8084"),
 		ShutdownTimeout: env.Duration("NOTIFICATION_SHUTDOWN_TIMEOUT", 10*time.Second),
 		LogLevel:        config.Parse(env, "LOG_LEVEL", slog.LevelInfo, logging.ParseLevel),
-		DatabaseURL:     env.Required("NOTIFICATION_TEST_DATABASE_URL"),
+		DatabaseURL:     env.Required("NOTIFICATION_DATABASE_URL"),
 		DBMaxConns:      env.Int("NOTIFICATION_DB_MAX_CONNS", 10),
 		NATSURL:         env.String("NOTIFICATION_NATS_URL", "nats://localhost:4222"),
 		AuthURL:         env.String("NOTIFICATION_AUTH_URL", "http://loaclhost:8082"),

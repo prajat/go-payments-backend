@@ -31,7 +31,7 @@ func loadConfig(env *config.Env) (Config, error) {
 		HTTPAddr:        env.String("TRANSFER_HTTP_ADDR", ":8083"),
 		ShutdownTimeout: env.Duration("TRANSFER_SHUTDOWN_TIMEOUT", 10*time.Second),
 		LogLevel:        config.Parse(env, "LOG_LEVEL", slog.LevelInfo, logging.ParseLevel),
-		DatabaseURL:     env.Required("TRANSFER_TEST_DATABASE_URL"),
+		DatabaseURL:     env.Required("TRANSFER_DATABASE_URL"),
 		DBMaxConns:      env.Int("TRANSFER_DB_MAX_CONNS", 10),
 		WalletAddr:      env.String("TRANSFER_WALLET_ADDR", "dns:///localhost:9081"),
 		PublicKeyFile:   env.Required("TRANSFER_AUTH_PUBLIC_KEY_FILE"),
