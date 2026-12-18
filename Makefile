@@ -43,6 +43,13 @@ test-integration:
 test-race:
 	@go test -race -count=1 -p 4 $(TESTFLAGS) $(PKGS)
 
+# Coverage of every package that has tests, then in total. For a closer look:
+# go tool cover -html=cover.out
+TESTED = $(shell go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' ./...)
+cover:
+	@go test -count=1 -p 4 -coverprofile=cover.out $(TESTFLAGS) $(TESTED)
+	@go tool cover -func=cover.out | tail -1
+
 .PHONY: run-wallet run-auth run-transfer run-notification dead-letters replay-dead-letters run-gateway keys
 
 # Run the wallet service against the local databse, stamped with a git version.
