@@ -128,12 +128,11 @@ func (s *Service) Balance(ctx context.Context, id uuid.UUID) (AccountBalance, er
 	return s.store.Balance(ctx, id)
 }
 
-// Deposit adds money from ooutside to a wallet. It posts a balanced
+// Deposit adds money from outside to a wallet. It posts a balanced
 // txn: a debit to the settlement account, which now holds the money
 // at out bank, and a credit to the wallet, which now owes it to the customer.
 func (s *Service) Deposit(ctx context.Context, walletID uuid.UUID, amount Money) (Transaction, error) {
 	var v apperr.ValidationError
-
 	checkAmount(&v, amount.Amount)
 
 	w, err := s.Wallet(ctx, walletID)
@@ -155,7 +154,6 @@ func (s *Service) Deposit(ctx context.Context, walletID uuid.UUID, amount Money)
 		// must get a 500, not a 404.
 		return Transaction{}, fmt.Errorf("settlement account for %s: %v", w.Currency, err)
 	}
-
 	return s.store.Deposit(ctx, settlement, w, amount.Amount)
 }
 
