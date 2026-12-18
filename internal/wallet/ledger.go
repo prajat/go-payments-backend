@@ -31,8 +31,8 @@ type Transaction struct {
 	Entries []Entry `json:"entries"`
 }
 
-// inTx runs fn inside a database transaction, handling it queries bound to that
-// transaction. it commits when fn return nil, and rolls back otherwise. If the
+// inTx runs fn inside a database transaction, handing it queries bound to that
+// transaction. It commits when fn returns nil, and rolls back otherwise. If the
 // transaction collides with another one, all of it runs again, fn included.
 // A Store from WithTx is already inside its caller's transaction: fn just
 // joins it.
@@ -40,38 +40,35 @@ func (s *Store) inTx(ctx context.Context, fn func(q *walletdb.Queries) error) er
 	if s.tx != nil {
 		return fn(s.q)
 	}
-
 	return postgres.Retry(ctx, func() error {
 		return s.tryTx(ctx, fn)
 	})
 }
 
-// tryTx makes one attempt at running fn inside a databse transaction.
+// tryTx makes one attempt at running fn inside a database transaction.
 func (s *Store) tryTx(ctx context.Context, fn func(q *walletdb.Queries) error) error {
-	// Our row locks rely on READ COMMITED: every statement sees all the work
-	// commited before it started, even work we just waited for. Ask for it,
-	// so a diff default on the server can't quietly break that.
+	// Our row locks rely on READ COMMITTED: every statement sees all the work
+	// committed before it started, even work we just waited for. Ask for it,
+	// so a different default on the server can't quietly break that.
 	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}
-	// Rollback is no-op once the txn has commited, so deferring it
-	// covers every early return, and even a panic, in one line
+	// Rollback is a no-op once the transaction has committed, so deferring it
+	// covers every early return, and even a panic, in one line.
 	defer tx.Rollback(ctx)
 
 	if err := fn(s.q.WithTx(tx)); err != nil {
 		return err
 	}
-
-	// Deferred constraints, like our balance checj, run here, at commit.
+	// Deferred constraints, like our balance check, run here, at commit.
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit: %w", err)
 	}
-
 	return nil
 }
 
-// PostTransaction records a txn and all of its entries atomically:
+// PostTransaction records a transaction and all of its entries atomically:
 // either every entry is stored, or none are. Postgres rejects the whole thing
 // at commit if its debits and credits don't balance.
 func (s *Store) PostTransaction(ctx context.Context, nt NewTransaction) (Transaction, error) {
@@ -84,7 +81,6 @@ func (s *Store) PostTransaction(ctx context.Context, nt NewTransaction) (Transac
 	if err != nil {
 		return Transaction{}, fmt.Errorf("post transaction: %w", err)
 	}
-
 	return posted, nil
 }
 
@@ -94,7 +90,7 @@ func (s *Store) Deposit(ctx context.Context, settlement, w Account, amount int64
 	var posted Transaction
 	err := s.inTx(ctx, func(q *walletdb.Queries) error {
 		var err error
-		posted, err := insertTransaction(ctx, q, NewTransaction{
+		posted, err = insertTransaction(ctx, q, NewTransaction{
 			Description: "deposit",
 			Postings: []Posting{
 				{AccountID: settlement.ID, Direction: Debit, Amount: amount, Currency: w.Currency},
@@ -116,15 +112,14 @@ func (s *Store) Deposit(ctx context.Context, settlement, w Account, amount int64
 	return posted, nil
 }
 
-// insertTransaction inserts a txn and its entries with q, which must
-// be bound to a database txn: on its own, it isn't atomic.
+// insertTransaction inserts a transaction and its entries with q, which must
+// be bound to a database transaction: on its own, it isn't atomic.
 func insertTransaction(ctx context.Context, q *walletdb.Queries, nt NewTransaction) (Transaction, error) {
 	journal, err := q.CreateTransaction(ctx, nt.Description)
 	if err != nil {
 		return Transaction{}, fmt.Errorf("insert transaction: %w", err)
 	}
 	posted := Transaction{Transaction: journal}
-
 	for _, p := range nt.Postings {
 		entry, err := q.CreateEntry(ctx, walletdb.CreateEntryParams{
 			TransactionID: journal.ID,
