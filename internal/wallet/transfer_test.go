@@ -27,7 +27,6 @@ func newWallet(t *testing.T, svc *wallet.Service, amount int64) uuid.UUID {
 			t.Fatalf("deposit: %v", err)
 		}
 	}
-
 	return w.ID
 }
 
@@ -45,7 +44,6 @@ func concurrently(n int, fn func() error) []error {
 	}
 	close(start) // the starting gun: every goroutine is waiting on it
 	wg.Wait()
-
 	return errs
 }
 

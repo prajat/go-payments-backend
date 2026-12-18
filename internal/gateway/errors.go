@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 
 	"github.com/prajat/go-payments-backend/internal/platform/apperr"
@@ -44,11 +45,12 @@ func fromRPC(err error) error {
 	}
 	switch s.Code() {
 	case codes.DeadlineExceeded:
-		return errUpstreamDown
+		return errUpstreamTimeout
 	case codes.Unavailable:
-		return fmt.Errorf("%w: %s", errUpstreamDown, s.Message())
+		// Its message names addresses, and TLS errors: for our logs only.
+		slog.Warn("wallet unavailable", "err", s.Message())
+		return errUpstreamDown
 	}
-
 	to, known := fromCode[s.Code()]
 	if !known {
 		return fmt.Errorf("rpc: %s: %s", s.Code(), s.Message())
@@ -67,6 +69,5 @@ func fromRPC(err error) error {
 			to.code = d.GetReason()
 		}
 	}
-
 	return httpx.NewError(to.status, to.code, s.Message())
 }
