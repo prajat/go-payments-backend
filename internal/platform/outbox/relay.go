@@ -152,7 +152,7 @@ func (r *Relay) listen(ctx context.Context, wake chan<- struct{}) {
 		if ctx.Err() != nil {
 			return
 		}
-		r.logger.Warn("outbox relay: kisten failed, polling only", "err", err)
+		r.logger.Warn("outbox relay: listen failed, polling only", "err", err)
 		select {
 		case <-ctx.Done():
 		case <-time.After(5 * time.Second):
