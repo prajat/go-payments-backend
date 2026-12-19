@@ -41,7 +41,7 @@ func main() {
 	// Docker's health check: the binary checks itself, then exists.
 	if *healthcheck {
 		if err := health.Probe(cfg.HTTPAddr); err != nil {
-			fmt.Println(os.Stderr, err)
+			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 		return
