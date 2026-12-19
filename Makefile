@@ -53,7 +53,8 @@ cover:
 # A load test of transfers through the gateway, with every service running.
 # k6 runs from its official image: there's nothing to install.
 loadtest:
-	@docker run --rm -t -v ./loadtest:/loadtest -e BASE_URL=http://host.docker.internal:8080 \
+	@docker run --rm -t --add-host=host.docker.internal:host-gateway -v ./loadtest:/loadtest \
+	    -e BASE_URL=http://host.docker.internal:8080 \
 		grafana/k6:2.4.0 run /loadtest/transfers.js
 
 .PHONY: run-wallet run-auth run-transfer run-notification dead-letters replay-dead-letters run-gateway keys

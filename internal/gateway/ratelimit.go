@@ -16,7 +16,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// go:embed ratelimit.lua
+//go:embed ratelimit.lua
 var tokenBucketLua string
 
 // tokenBucket runs with EVALSHA: after the first call, only its hash is sent.
