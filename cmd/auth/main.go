@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -11,9 +12,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/prajat/go-payments-backend/db"
 	"github.com/prajat/go-payments-backend/internal/auth"
 	"github.com/prajat/go-payments-backend/internal/platform/authn"
 	"github.com/prajat/go-payments-backend/internal/platform/config"
+	"github.com/prajat/go-payments-backend/internal/platform/health"
 	"github.com/prajat/go-payments-backend/internal/platform/httpx"
 	"github.com/prajat/go-payments-backend/internal/platform/logging"
 	"github.com/prajat/go-payments-backend/internal/platform/postgres"
@@ -25,11 +28,23 @@ import (
 var version = "dev"
 
 func main() {
+	healthcheck := flag.Bool("healthcheck", false, "exit 0 if the service is ready: for Docker")
+	migrate := flag.Bool("migrate", false, "apply the database migrations, and exit")
+	flag.Parse()
 	cfg, err := loadConfig(config.New(os.LookupEnv))
 	if err != nil {
 		// There's no logger yet: its settings are part of config.
 		fmt.Fprintln(os.Stderr, "auth:", err)
 		os.Exit(2)
+	}
+
+	// Docker's health check: the binary checks itself, then exists.
+	if *healthcheck {
+		if err := health.Probe(cfg.HTTPAddr); err != nil {
+			fmt.Println(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 
 	logger := logging.New(os.Stdout, logging.Options{
@@ -41,6 +56,18 @@ func main() {
 	// Code that logs through the slog package functions gets our logger too.
 	slog.SetDefault(logger)
 	logger.Info("starting", "env", cfg.Env, "log_level", cfg.LogLevel.String())
+
+	// Apply the migrations, then exit: the one-shot step before a new version
+	// starts, in Compose, and in Kubernetes.
+	if *migrate {
+		version, err := postgres.Migrate(cfg.DatabaseURL, db.Migrations("auth"))
+		if err != nil {
+			logger.Error("migrate", "err", err)
+			os.Exit(1)
+		}
+		logger.Info("database migrated", "schema_version", version)
+		return
+	}
 
 	stopTracing, err := telemetry.Setup(context.Background(),
 		telemetry.Options{Service: "auth", Version: version, Env: cfg.Env})
@@ -65,20 +92,8 @@ func main() {
 	logger.Info("signing key loaded", "kid", authn.KeyID(signer.PublicKey()))
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		httpx.WriteJSON(w, r, http.StatusOK, map[string]string{"status": "ok"})
-	})
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-
-		if err := pool.Ping(ctx); err != nil {
-			logger.WarnContext(ctx, "not ready: database unreachable", "err", err)
-			httpx.WriteJSON(w, r, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
-			return
-		}
-		httpx.WriteJSON(w, r, http.StatusOK, map[string]string{"status": "ready"})
-	})
+	probes := health.New(logger, map[string]health.Check{"postgres": pool.Ping})
+	probes.Register(mux)
 	mux.Handle("GET /metrics", promhttp.Handler())
 
 	// The auth API, and a JSON 404 for everything else
@@ -112,6 +127,7 @@ func main() {
 
 	<-ctx.Done()
 	logger.Info("shutting down gracefully")
+	probes.Drain(cfg.DrainDelay)
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
@@ -124,6 +140,7 @@ func main() {
 	// Close the pool last: requests that were still finishing needed it.
 	pool.Close()
 	logger.Info("database pool closed")
+
 	if err := stopTracing(shutdownCtx); err != nil {
 		logger.Error("flush traces", "err", err)
 	}

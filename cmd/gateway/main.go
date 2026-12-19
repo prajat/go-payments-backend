@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"github.com/prajat/go-payments-backend/internal/gateway"
 	"github.com/prajat/go-payments-backend/internal/platform/authn"
 	"github.com/prajat/go-payments-backend/internal/platform/config"
+	"github.com/prajat/go-payments-backend/internal/platform/health"
 	"github.com/prajat/go-payments-backend/internal/platform/logging"
 	"github.com/prajat/go-payments-backend/internal/platform/redis"
 	"github.com/prajat/go-payments-backend/internal/platform/telemetry"
@@ -25,11 +27,23 @@ import (
 var version = "dev"
 
 func main() {
+	healthcheck := flag.Bool("healthcheck", false, "exit 0 if the service is ready: for Docker")
+	flag.Parse()
+
 	cfg, err := loadConfig(config.New(os.LookupEnv))
 	if err != nil {
 		// there's no logger yet: its settings are part of config.
 		fmt.Fprintln(os.Stderr, "gateway:", err)
 		os.Exit(2)
+	}
+
+	// Docker's health check: the binary checks itself, then exists.
+	if *healthcheck {
+		if err := health.Probe(cfg.HTTPAddr); err != nil {
+			fmt.Println(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 
 	logger := logging.New(os.Stdout, logging.Options{
@@ -92,10 +106,16 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// Our metrics, on a port of their own: the gateway's port faces the internet.
+	// Metrics and probes, on port of their own: the gateway's port faaces the
+	// internet. It checks nothing else: if it checked the services behind it,
+	// one of them down would take every gateway out with it.
+	probes := health.New(logger, nil)
+	ops := http.NewServeMux()
+	ops.Handle("GET /metrics", promhttp.Handler())
+	probes.Register(ops)
 	metrics := &http.Server{
 		Addr:              cfg.MetricsAddr,
-		Handler:           promhttp.Handler(),
+		Handler:           ops,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	go func() {
@@ -115,6 +135,7 @@ func main() {
 
 	<-ctx.Done()
 	logger.Info("shutting down gracefully")
+	probes.Drain(cfg.DrainDelay)
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()

@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/prajat/go-payments-backend/db"
 	"github.com/prajat/go-payments-backend/internal/notification"
 	"github.com/prajat/go-payments-backend/internal/platform/config"
+	"github.com/prajat/go-payments-backend/internal/platform/health"
 	"github.com/prajat/go-payments-backend/internal/platform/httpx"
 	"github.com/prajat/go-payments-backend/internal/platform/logging"
 	"github.com/prajat/go-payments-backend/internal/platform/natsx"
@@ -31,6 +33,8 @@ var version = "dev"
 
 func main() {
 	replay := flag.Bool("replay-dead-letters", false, "send the dead letters again, and exit")
+	healthcheck := flag.Bool("healthcheck", false, "exit 0 if the service is ready: for Docker")
+	migrate := flag.Bool("migrate", false, "apply the database migrations, and exit")
 	flag.Parse()
 
 	cfg, err := loadConfig(config.New(os.LookupEnv))
@@ -38,6 +42,15 @@ func main() {
 		// There's no logger yet: its settings are part of config.
 		fmt.Fprintln(os.Stderr, "notification:", err)
 		os.Exit(2)
+	}
+
+	// Docker's health check: the binary checks itself, then exists.
+	if *healthcheck {
+		if err := health.Probe(cfg.HTTPAddr); err != nil {
+			fmt.Println(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
 	}
 
 	logger := logging.New(os.Stdout, logging.Options{
@@ -49,6 +62,18 @@ func main() {
 	// Code that logs through the slog package functions gets our logger too.
 	slog.SetDefault(logger)
 	logger.Info("starting", "env", cfg.Env, "log_level", cfg.LogLevel.String())
+
+	// Apply the migrations, then exit: the one-shot step before a new version
+	// starts, in Compose, and in Kubernetes.
+	if *migrate {
+		version, err := postgres.Migrate(cfg.DatabaseURL, db.Migrations("notification"))
+		if err != nil {
+			logger.Error("migrate", "err", err)
+			os.Exit(1)
+		}
+		logger.Info("database migrated", "schema_version", version)
+		return
+	}
 
 	stopTracing, err := telemetry.Setup(context.Background(), telemetry.Options{Service: "notification", Version: version, Env: cfg.Env})
 	if err != nil {
@@ -98,20 +123,13 @@ func main() {
 		os.Exit(1)
 	}
 
+	// It works arrives through NAST, so here, NATS is part of being ready.
+	probes := health.New(logger, map[string]health.Check{
+		"postgres": pool.Ping,
+		"nats":     natsx.Connected(nc),
+	})
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		httpx.WriteJSON(w, r, http.StatusOK, map[string]string{"status": "ok"})
-	})
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-		if err := pool.Ping(ctx); err != nil {
-			logger.WarnContext(ctx, "not ready: database unreachable", "err", err)
-			httpx.WriteJSON(w, r, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
-			return
-		}
-		httpx.WriteJSON(w, r, http.StatusOK, map[string]string{"status": "ready"})
-	})
+	probes.Register(mux)
 	mux.Handle("GET /metrics", promhttp.Handler())
 	mux.HandleFunc("/", httpx.NotFound)
 
@@ -156,6 +174,7 @@ func main() {
 
 	<-ctx.Done()
 	logger.Info("shutting down gracefully")
+	probes.Drain(cfg.DrainDelay)
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
