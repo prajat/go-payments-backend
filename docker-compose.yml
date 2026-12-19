@@ -1,3 +1,28 @@
+# Our five services, from their images, are in the app profile:
+#   docker compose --profile app up -d --build --wait
+# Plain docker compose up still starts only the infrastructure.
+x-service: &service
+  profiles: [app]
+  restart: unless-stopped
+  # Our binaries write nothing to disk, and need no Linux capabilities.
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+# A service's migrations: its own image, with -migrate, once, before it starts.
+x-migrate: &migrate
+  profiles: [app]
+  command: ["-migrate"]
+  depends_on:
+    postgres: {condition: service_healthy}
+
+# What every service gets: JSON logs, like production, and traces to Jaeger.
+# APP_ENV stays development, to keep every trace: production keeps one in ten.
+x-env: &env
+  APP_ENV: development
+  LOG_FORMAT: json
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+
 services:
   postgres:
     image: postgres:17-alpine
