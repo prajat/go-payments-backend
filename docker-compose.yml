@@ -167,7 +167,7 @@ services:
   transfer-migrate:
     <<: *migrate
     image: payments/transfer
-    environemnt: *transfer-env
+    environment: *transfer-env
 
   # It consumes the wallet's and the transfer service's streams, which they
   # create when they start: so it starts after them.
@@ -190,7 +190,7 @@ services:
   notification-migrate:
     <<: *migrate
     image: payments/notification
-    environemnt: *notification-env
+    environment: *notification-env
 
   # The only one that faces the internet. 9080 is its metrics and probes port.
   gateway:
