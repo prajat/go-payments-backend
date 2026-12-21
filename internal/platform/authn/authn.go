@@ -93,7 +93,7 @@ func (v *Verifier) Verify(token string) (uuid.UUID, error) {
 
 type userIDKey struct{}
 
-// Require is middleware that onlylets request with valid access token
+// Require is middleware that only lets request with valid access token
 // through, sent as Authorization: Bearer <token>. Handlers behind it get the
 // caller's ID from UserId.
 func (v *Verifier) Require(next http.Handler) http.Handler {
