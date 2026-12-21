@@ -105,11 +105,3 @@ func (a *API) delete(w http.ResponseWriter, r *http.Request) error {
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }
-
-func (a *API) deliveries(w http.ResponseWriter, r *http.Request) error {
-	return nil
-}
-
-func (a *API) replay(w http.ResponseWriter, r *http.Request) error {
-	return nil
-}
