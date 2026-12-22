@@ -14,16 +14,27 @@ import (
 	"github.com/prajat/go-payments-backend/internal/platform/apperr"
 )
 
-// SettlementAccount names the system account that funds deposits: the money
-// we hold at our bank, one account per currency.
-const SettlementAccount = "settlement"
+const (
+	// SettlementAccount names the system account that funds deposits: the money
+	// we hold at our bank, one account per currency.
+	SettlementAccount = "settlement"
 
-// MaxAmount caps a single deposit or transfer, in minor units: a million dollars, or a
-// million euros. It cactches typos, and keeps sums far from overflowing.
-const MaxAmount = 100_000_000
+	// MaxAmount caps a single deposit or transfer, in minor units: a million dollars, or a
+	// million euros. It cactches typos, and keeps sums far from overflowing.
+	MaxAmount = 100_000_000
 
-// ErrWalletNotFound is returned when there's no wallet with the given ID.
-var ErrWalletNotFound = fmt.Errorf("wallet %w", apperr.ErrNotFound)
+	// Page sizes for listing entries.
+	DefaultPageSize = 20
+	MaxPageSize     = 100
+)
+
+var (
+	// ErrWalletNotFound is returned when there's no wallet with the given ID.
+	ErrWalletNotFound = fmt.Errorf("wallet %w", apperr.ErrNotFound)
+
+	// currencyCode matches the shape of an ISO 4217 code, like USD or EUR.
+	currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
+)
 
 // Money is an amount in minor units of a currency, like cents for USD. It's
 // an integer, never a float, and it never travels without its currency.
@@ -38,6 +49,7 @@ type Money struct {
 type Service struct {
 	store *Store
 	user  *uuid.UUID // set by As: the one owner whose wallets we see
+	fx    FX         // set by WithFX
 }
 
 func NewService(store *Store) *Service {
@@ -47,17 +59,18 @@ func NewService(store *Store) *Service {
 // WithTx returns a Service that does all its work inside tx, the caller's
 // database transaction. See Store.WithTx
 func (s *Service) WithTx(tx pgx.Tx) *Service {
-	return &Service{store: s.store.WithTx(tx), user: s.user}
+	c := *s
+	c.store = s.store.WithTx(tx)
+	return &c
 }
 
 // As returns a Service that acts for a user: it only sees thier wallets. the
 // service without a user sees everything, for our own code, like tests.
 func (s *Service) As(user uuid.UUID) *Service {
-	return &Service{store: s.store, user: &user}
+	c := *s
+	c.user = &user
+	return &c
 }
-
-// currencyCode matches the shape of an ISO 4217 code, like USD or EUR.
-var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
 
 // CreateWallet opens a wallet for an owner, in one currency. an owner can
 // have one wallet per currency.
@@ -239,12 +252,6 @@ func (s *Service) walletField(ctx context.Context, v *apperr.ValidationError, fi
 
 	return w, err
 }
-
-// Page sizes for listing entries.
-const (
-	DefaultPageSize = 20
-	MaxPageSize     = 100
-)
 
 // EntryPage is one page of wallet's entries, newest first. NextCursor
 // fetches the page after it, and is empty on the last page.
