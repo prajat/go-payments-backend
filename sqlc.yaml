@@ -27,8 +27,8 @@ sql:
           - column: '*.trace_context'
             go_type: go.opentelemetry.io/otel/propagation.MapCarrier
           # Exchange rates come out as exact decimals.
-          - column: 'fx_qoutes.rate'
-            go_type: github.com/prajat/go-payments/backend/internal/fx.Rate
+          - column: 'fx_quotes.rate'
+            go_type: github.com/prajat/go-payments-backend/internal/fx.Rate
   - engine: postgresql
     schema: db/auth/migrations
     queries: db/auth/queries
