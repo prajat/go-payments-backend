@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/prajat/go-payments-backend/internal/fx"
 )
 
 const createQuote = `-- name: CreateQuote :one
@@ -28,7 +29,7 @@ type CreateQuoteParams struct {
 	BuyCurrency  string    `json:"buy_currency"`
 	BuyAmount    int64     `json:"buy_amount"`
 	Fee          int64     `json:"fee"`
-	Rate         int64     `json:"rate"`
+	Rate         fx.Rate   `json:"rate"`
 	TtlSeconds   float64   `json:"ttl_seconds"`
 }
 
@@ -107,7 +108,7 @@ type LockQuoteRow struct {
 	BuyCurrency   string     `json:"buy_currency"`
 	BuyAmount     int64      `json:"buy_amount"`
 	Fee           int64      `json:"fee"`
-	Rate          int64      `json:"rate"`
+	Rate          fx.Rate    `json:"rate"`
 	ExpiresAt     time.Time  `json:"expires_at"`
 	CreatedAt     time.Time  `json:"created_at"`
 	TransactionID *uuid.UUID `json:"transaction_id"`
