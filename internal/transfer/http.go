@@ -12,6 +12,13 @@ import (
 	"github.com/prajat/go-payments-backend/internal/platform/idempotency"
 )
 
+// MaxAmount is the most one transfer can move, in minor units: the wallets's
+// limit, a million dollars. Checked here, such a transfer fails at once, with
+// a 422, instead of later, in its saga.
+const MaxAmount = 100_000_000
+
+var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
+
 // Hanlder serves the transfer API. It's asynchronus: a new transfer gets a
 // 202 Accepted at once, and a URL to follow it.
 type Handler struct {
@@ -30,12 +37,10 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.Handle("GET /v1/transfers/{id}", httpx.HandlerFunc(h.get))
 }
 
-var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
-
-// MaxAmount is the most one transfer can move, in minor units: the wallets's
-// limit, a million dollars. Checked here, such a transfer fails at once, with
-// a 422, instead of later, in its saga.
-const MaxAmount = 100_000_000
+func (h *Handler) RegisterInternal(mux *http.ServeMux) {
+	mux.Handle("POST /internal/transfers/{id}/approve", httpx.HandlerFunc(h.review(true)))
+	mux.Handle("POST /internal/transfers/{id}/reject", httpx.HandlerFunc(h.review(false)))
+}
 
 func (h *Handler) create(w http.ResponseWriter, r *http.Request) error {
 	var req struct {
@@ -112,4 +117,44 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) error {
 	}
 	httpx.WriteJSON(w, r, http.StatusOK, t)
 	return nil
+}
+
+func (h *Handler) review(approve bool) httpx.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		var (
+			req struct {
+				Reviewer string `json:"reviewer"`
+				Note     string `json:"note"`
+			}
+			v apperr.ValidationError
+		)
+		if err := httpx.DecodeJSON(w, r, &req); err != nil {
+			return err
+		}
+		if req.Reviewer == "" {
+			v.Add("reviewer", "is required")
+		}
+		if req.Note == "" {
+			v.Add("note", "is required: say why")
+		}
+		if err := v.Err(); err != nil {
+			return err
+		}
+
+		id, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			return ErrTransferNotFound
+		}
+		t, err := h.store.Get(r.Context(), id)
+		if err != nil {
+			return err
+		}
+		t, err = h.store.Review(r.Context(), t, Verdict{approve, req.Reviewer, req.Note})
+		if err != nil {
+			return err
+		}
+		h.wake()
+		httpx.WriteJSON(w, r, http.StatusOK, t)
+		return nil
+	}
 }

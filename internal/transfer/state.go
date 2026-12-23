@@ -18,7 +18,8 @@ const (
 
 // transitions is the state machine: every move a transfer can make.
 var transitions = map[State][]State{
-	Pending:      {FundsHeld, Failed},
+	Pending:      {FundsHeld, InReview, Failed},
+	InReview:     {FundsHeld, Compensating},
 	FundsHeld:    {Completed, Compensating},
 	Compensating: {Reversed},
 }

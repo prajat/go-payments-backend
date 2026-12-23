@@ -15,6 +15,7 @@ import (
 
 	"github.com/nats-io/nats.go/jetstream"
 	"github.com/prajat/go-payments-backend/db"
+	"github.com/prajat/go-payments-backend/internal/fx"
 	"github.com/prajat/go-payments-backend/internal/platform/authn"
 	"github.com/prajat/go-payments-backend/internal/platform/config"
 	"github.com/prajat/go-payments-backend/internal/platform/health"
@@ -23,8 +24,10 @@ import (
 	"github.com/prajat/go-payments-backend/internal/platform/natsx"
 	"github.com/prajat/go-payments-backend/internal/platform/outbox"
 	"github.com/prajat/go-payments-backend/internal/platform/postgres"
+	"github.com/prajat/go-payments-backend/internal/platform/redis"
 	"github.com/prajat/go-payments-backend/internal/platform/telemetry"
 	"github.com/prajat/go-payments-backend/internal/transfer"
+	"github.com/prajat/go-payments-backend/internal/transfer/risk"
 	"github.com/prajat/go-payments-backend/internal/transfer/transferevents"
 	"github.com/prajat/go-payments-backend/internal/wallet/walletclient"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -123,20 +126,46 @@ func main() {
 		logger.Error("wallet client", "err", err)
 		os.Exit(1)
 	}
-	store := transfer.NewStore(pool)
-	orchestrator := transfer.NewOrchestrator(store, transfer.NewWallet(wallet), logger)
 
-	mux := http.NewServeMux()
+	// Redis keeps the velocity counters. like the gateway's limiter.
+	rdb, err := redis.NewClient(cfg.RedisURL)
+	if err != nil {
+		logger.Error("redis", "err", err)
+		os.Exit(1)
+	}
+
+	rates, err := fx.DevRates(cfg.Env)
+	if err != nil {
+		logger.Error("fx rates", "err", err)
+		os.Exit(1)
+	}
+
+	store := transfer.NewStore(pool)
+	store.ReviewTimeout = cfg.ReviewTimeout
+	orchestrator := transfer.NewOrchestrator(
+		store,
+		transfer.NewWallet(wallet),
+		transfer.NewRiskScreener(
+			risk.NewEngine(risk.Rules(cfg.Risk)...),
+			risk.NewVelocity(rdb, cfg.Risk.CountWindow, cfg.Risk.AmountWindow),
+			wallet, store, rates, logger),
+		logger,
+	)
+
 	probes := health.New(logger, map[string]health.Check{"postgres": pool.Ping})
+	mux := http.NewServeMux()
 	probes.Register(mux)
 	mux.Handle("GET /metrics", promhttp.Handler())
 
 	// The transfer API, where every route needs an access token. A new
 	// transfer wakes the orchestrator up.
 	api := http.NewServeMux()
-	transfer.NewHandler(store, orchestrator.Wake).Register(mux)
+	handler := transfer.NewHandler(store, orchestrator.Wake)
+	handler.Register(api)
 	api.HandleFunc("/", httpx.NotFound)
 	mux.Handle("/v1/", verifier.Require(httpx.Routes(api)))
+	// The review API: no user token , since users never reach it.
+	handler.RegisterInternal(mux)
 	mux.HandleFunc("/", httpx.NotFound)
 
 	srv := &http.Server{
@@ -191,9 +220,10 @@ func main() {
 	logger.Info("orchestrator and outbox relay stopped")
 
 	wallet.Close()
+	rdb.Close()
 	nc.Close()
 	pool.Close()
-	logger.Info("wallet client, nats and database pool closed")
+	logger.Info("wallet client, redis, nats and database pool closed")
 	if err := stopTracing(shutdownCtx); err != nil {
 		logger.Error("flush traces", "err", err)
 	}

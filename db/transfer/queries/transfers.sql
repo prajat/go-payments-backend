@@ -28,10 +28,12 @@ WHERE id IN (
 RETURNING *;
 
 -- name: AdvanceTransfer :one
--- Only if the transfer is still exactly as we read it.
+-- Only if the transfer is still exactly as we read it. Its next step is due
+-- after wait_seconds; right away, or when a review times out.
 UPDATE transfers
 SET state = @next_state, failure_reason = @failure_reason, attempts = 0,
-    next_attempt_at = now(), version = version + 1, updated_at = now()
+    next_attempt_at = now() + make_interval(secs => @wait_seconds),
+    version = version + 1, updated_at = now()
 WHERE id = @id AND state = @state AND version = @version
 RETURNING *;
 

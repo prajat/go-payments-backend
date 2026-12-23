@@ -18,7 +18,7 @@ import (
 )
 
 var (
-	EventTypes = []string{transferevents.Completed, transferevents.Failed}
+	EventTypes = []string{transferevents.Completed, transferevents.Failed, transferevents.ReviewRequired}
 
 	ErrEndpointNotFound = fmt.Errorf("webhook endpoint %w", apperr.ErrNotFound)
 	ErrDeliveryNotFound = fmt.Errorf("webhook delivery %w", apperr.ErrNotFound)

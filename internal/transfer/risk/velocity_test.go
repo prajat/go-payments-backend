@@ -5,8 +5,8 @@ import (
 	"sync"
 	"testing"
 	"time"
-	"uuid"
 
+	"github.com/google/uuid"
 	"github.com/prajat/go-payments-backend/internal/platform/redis"
 	"github.com/prajat/go-payments-backend/internal/transfer/risk"
 )
