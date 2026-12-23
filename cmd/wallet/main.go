@@ -24,6 +24,7 @@ import (
 	"github.com/prajat/go-payments-backend/internal/platform/health"
 	"github.com/prajat/go-payments-backend/internal/platform/httpx"
 	"github.com/prajat/go-payments-backend/internal/platform/idempotency"
+	"github.com/prajat/go-payments-backend/internal/platform/jobs"
 	"github.com/prajat/go-payments-backend/internal/platform/logging"
 	"github.com/prajat/go-payments-backend/internal/platform/natsx"
 	"github.com/prajat/go-payments-backend/internal/platform/outbox"
@@ -100,6 +101,7 @@ func main() {
 	logger.Info("connected to postgres", "max_conns", pool.Config().MaxConns)
 
 	outbox.RegisterMetrics(pool)
+	wallet.RegisterMetrics(pool)
 
 	// Redis is only cache in fromt of Postgres. If it's down, we start
 	// anyway, without the cache, and use it as soon as it's back.
@@ -160,7 +162,8 @@ func main() {
 		os.Exit(1)
 	}
 
-	svc := wallet.NewService(wallet.NewStore(pool)).WithFX(wallet.FX{
+	store := wallet.NewStore(pool)
+	svc := wallet.NewService(store).WithFX(wallet.FX{
 		Rates: rates, QuoteTTL: cfg.FXQuoteTTL, FeeBps: int64(cfg.FXFeeBps),
 	})
 	keys := idempotency.NewStore(pool, rdb)
@@ -206,6 +209,19 @@ func main() {
 
 	// Forget expired idempotency keys, once an hour.
 	go keys.Cleanup(ctx, time.Hour)
+
+	// Scheduled jobs: every replica campaigns, and only the leader runs them.
+	// They stop the moment we're asked to, so another replica takes over while
+	// we drain.
+	runner := jobs.NewRunner(pool, logger, jobs.Job{
+		Name:  "reconcile",
+		Every: cfg.ReconcileEvery,
+		At:    cfg.ReconcileAt,
+		Run:   wallet.ReconcileJob(store, logger),
+	})
+	elector := jobs.NewElector(cfg.DatabaseURL, "wallet-jobs", logger)
+	var leader sync.WaitGroup
+	leader.Go(func() { elector.Run(ctx, runner.Run) })
 
 	// The outbox relay publishes our events. It has a context of its own, so
 	// it keeps publishing while the servers drain, and stops after them.
@@ -259,7 +275,8 @@ func main() {
 	// out on the next start: at least once.
 	stopRelay()
 	relay.Wait()
-	logger.Info("outbox relay stopped")
+	leader.Wait()
+	logger.Info("outbox relay and jobs stopped")
 
 	// Close the connections last: requests that were still finishing needed them.
 	nc.Close()
