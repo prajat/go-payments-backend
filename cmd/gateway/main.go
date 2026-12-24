@@ -17,10 +17,12 @@ import (
 	"github.com/prajat/go-payments-backend/internal/platform/config"
 	"github.com/prajat/go-payments-backend/internal/platform/health"
 	"github.com/prajat/go-payments-backend/internal/platform/logging"
+	"github.com/prajat/go-payments-backend/internal/platform/mtls"
 	"github.com/prajat/go-payments-backend/internal/platform/redis"
 	"github.com/prajat/go-payments-backend/internal/platform/telemetry"
 	"github.com/prajat/go-payments-backend/internal/wallet/walletclient"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"google.golang.org/grpc/credentials"
 )
 
 // Version is stamped at build time: go build -ldflags "-X main.version=v1.2.3".
@@ -74,8 +76,14 @@ func main() {
 		os.Exit(1)
 	}
 
-	// One client for the shole process: every request shares it connection.
-	wallet, err := walletclient.New(cfg.WalletAddr, 5*time.Second)
+	// One client for the whole process: every request shares it connection,
+	// over mTLS, The wallet knows us by our certificate.
+	certs, err := mtls.Load(cfg.TLSDir)
+	if err != nil {
+		logger.Error("load certificates", "err", err)
+		os.Exit(1)
+	}
+	wallet, err := walletclient.New(cfg.WalletAddr, credentials.NewTLS(certs.Client("wallet")), 5*time.Second)
 	if err != nil {
 		logger.Error("wallet client", "err", err)
 		os.Exit(1)

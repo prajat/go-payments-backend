@@ -19,6 +19,7 @@ import (
 	"github.com/prajat/go-payments-backend/internal/platform/health"
 	"github.com/prajat/go-payments-backend/internal/platform/httpx"
 	"github.com/prajat/go-payments-backend/internal/platform/logging"
+	"github.com/prajat/go-payments-backend/internal/platform/mtls"
 	"github.com/prajat/go-payments-backend/internal/platform/natsx"
 	"github.com/prajat/go-payments-backend/internal/platform/postgres"
 	"github.com/prajat/go-payments-backend/internal/platform/telemetry"
@@ -88,13 +89,19 @@ func main() {
 	}
 	logger.Info("connected to postgres", "max_conns", pool.Config().MaxConns)
 
+	certs, err := mtls.Load(cfg.TLSDir)
+	if err != nil {
+		logger.Error("load certificates", "err", err)
+		os.Exit(1)
+	}
+
 	// Email goes out through SMTP, to the addresses the auth service knows,
 	// cached for a minute.
 	notifier := notification.NewNotifier(
 		notification.NewStore(pool),
 		notification.NewCachedUsers(notification.AuthUsers{BaseURL: cfg.AuthURL, Client: &http.Client{
 			Timeout:   5 * time.Second,
-			Transport: otelhttp.NewTransport(http.DefaultTransport), // a span and the context
+			Transport: otelhttp.NewTransport(&http.Transport{TLSClientConfig: certs.Client("auth")}), // a span and the context
 		}}, time.Minute),
 		notification.SMTP{Addr: cfg.SMTPAddr, From: "no-reply@payments.example"},
 		logger,

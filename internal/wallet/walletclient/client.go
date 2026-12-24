@@ -12,7 +12,7 @@ import (
 	"github.com/prajat/go-payments-backend/internal/platform/grpcx"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/credentials"
 )
 
 // serviceConfig is how gRPC calls the wallet: spread over all its addresses,
@@ -60,12 +60,12 @@ type Client struct {
 }
 
 // New returns a Client for the wallet service at target, like
-// dns:///wallet:9081. every call gets a deadline of at most timeout, or an
+// dns:///wallet:9081, over a connection secured with creds: mTLS, or in
+// tests, insecure.NewCredentials(). Every call gets a deadline of at most timeout, or an
 // earlier one from its context. opts are added to ours, for test.
-func New(target string, timeout time.Duration, opts ...grpc.DialOption) (*Client, error) {
+func New(target string, creds credentials.TransportCredentials, timeout time.Duration, opts ...grpc.DialOption) (*Client, error) {
 	opts = append([]grpc.DialOption{
-		// plain text inside our network, for now. will add mTLS later.
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithTransportCredentials(creds),
 		grpc.WithDefaultServiceConfig(serviceConfig),
 		grpc.WithChainUnaryInterceptor(grpcx.PropagateRequestID, deadline(timeout)),
 		grpc.WithStatsHandler(otelgrpc.NewClientHandler()), // a span per call, and the context

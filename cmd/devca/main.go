@@ -28,5 +28,6 @@ func main() {
 			log.Fatal(err)
 		}
 	}
+
 	fmt.Printf("%d certificates in %s, valid for %s\n", flag.NArg(), *dir, *validity)
 }

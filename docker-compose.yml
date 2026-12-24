@@ -120,8 +120,9 @@ services:
       WALLET_NATS_URL: nats://nats:4222
       WALLET_AUTH_PUBLIC_KEY_FILE: /run/secrets/auth_public_key
       WALLET_RECONCILE_EVERY: 15s
-    secrets: [auth_public_key]
-    ports: ["8081:8081"]
+      WALLET_TLS_DIR: run/secrets/wallet_tls
+    secrets: [auth_public_key, wallet_tls]
+    ports: ["8081:8081", "9081:9081", "9091:9091"] # gRPC and internal: over mTLS
     depends_on:
       wallet-migrate: {condition: service_completed_successfully}
       nats: {condition: service_healthy}
@@ -139,7 +140,8 @@ services:
       <<: *env
       AUTH_DATABASE_URL: postgres://payments:payments@postgres:5432/auth?sslmode=disable
       AUTH_PRIVATE_KEY_FILE: /run/secrets/auth_private_key
-    secrets: [auth_private_key]
+      AUTH_TLS_DIR: /run/secrets/auth_tls
+    secrets: [auth_private_key, auth_tls]
     ports: ["8082:8082"]
     depends_on:
       auth-migrate: {condition: service_completed_successfully}
@@ -160,8 +162,9 @@ services:
       TRANSFER_NATS_URL: nats://nats:4222
       TRANSFER_REDIS_URL: redis://redis:6379/0
       TRANSFER_AUTH_PUBLIC_KEY_FILE: /run/secrets/auth_public_key
-    secrets: [auth_public_key]
-    ports: ["8083:8083"]
+      TRANSFER_TLS_DIR: /run/secrets/transfer_tls
+    secrets: [auth_public_key, transfer_tls]
+    ports: ["8083:8083", "9083:9083"]
     depends_on:
       transfer-migrate: {condition: service_completed_successfully}
       nats: {condition: service_healthy}
@@ -183,6 +186,8 @@ services:
       NOTIFICATION_NATS_URL: nats://nats:4222
       NOTIFICATION_AUTH_URL: http://auth:8082
       NOTIFICATION_SMTP_ADDR: mailpit:1025
+      NOTIFICATION_TLS_DIR: /run/secrets/notification_tls
+    secrets: [notification_tls]
     ports: ["8084:8084"]
     depends_on:
       notification-migrate: {condition: service_completed_successfully}
@@ -209,7 +214,8 @@ services:
       GATEWAY_REDIS_URL: redis://redis:6379/0
       GATEWAY_AUTH_PUBLIC_KEY_FILE: /run/secrets/auth_public_key
       GATEWAY_IP_LIMIT: ${GATEWAY_IP_LIMIT:-20}
-    secrets: [auth_public_key]
+      GATEWAY_TLS_DIR: /run/secrets/gateway_tls
+    secrets: [auth_public_key, gateway_tls]
     ports: ["8080:8080", "9080:9080"]
 
   # Webhooks. It consumes the transfer service's stream, so it starts after it.
@@ -239,10 +245,21 @@ services:
 volumes:
   pgdata:
 
-# Moounted as files under /run/secrets, never copied into an image. make keys
-# creates them.
+# Mounted as files under /run/secrets, never copied into an image. make keys
+# and make certs creates them.
 secrets:
   auth_private_key:
     file: secrets/auth_ed25519.pem
   auth_public_key:
     file: secrets/auth_ed25519.pub.pem
+  # A directory each, from make certs.
+  wallet_tls:
+    file: secrets/tls/wallet
+  auth_tls:
+    file: secrets/tls/auth
+  transfer_tls:
+    file: secrets/tls/transfer
+  notification_tls:
+    file: secrets/tls/notification
+  gateway_tls:
+    file: secrets/tls/gateway
