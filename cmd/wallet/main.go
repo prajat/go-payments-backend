@@ -167,10 +167,13 @@ func main() {
 		Rates: rates, QuoteTTL: cfg.FXQuoteTTL, FeeBps: int64(cfg.FXFeeBps),
 	})
 	keys := idempotency.NewStore(pool, rdb)
+	handler := wallet.NewHandler(svc, keys)
 	api := http.NewServeMux()
-	wallet.NewHandler(svc, keys).Register(api)
+	handler.Register(api)
 	api.HandleFunc("/", httpx.NotFound)
 	mux.Handle("/v1/", verifier.Require(httpx.Routes(api)))
+	// Reports for finance.
+	handler.RegisterInternal(mux)
 	mux.HandleFunc("/", httpx.NotFound)
 
 	// The same service, over gRPC, for our other services. every RPC needs an
