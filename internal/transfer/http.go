@@ -31,12 +31,15 @@ func NewHandler(store *Store, wake func()) *Handler {
 	return &Handler{store: store, wake: wake}
 }
 
-// Register adds the ytansfer routes to mux.
+// Register adds the tansfer routes to mux.
 func (h *Handler) Register(mux *http.ServeMux) {
 	mux.Handle("POST /v1/transfers", httpx.HandlerFunc(h.create))
 	mux.Handle("GET /v1/transfers/{id}", httpx.HandlerFunc(h.get))
 }
 
+// RegisterInternal adds the review API to mux, for our risk team's tools.
+// The gateway never routes /internal/: only our ops tools can reach it, with
+// their certificate, for a reviewer who signed in.
 func (h *Handler) RegisterInternal(mux *http.ServeMux) {
 	mux.Handle("POST /internal/transfers/{id}/approve", httpx.HandlerFunc(h.review(true)))
 	mux.Handle("POST /internal/transfers/{id}/reject", httpx.HandlerFunc(h.review(false)))
@@ -119,20 +122,18 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// review records a reviewer's verdict, and wakes the orchestrator to carry
+// it out: the capture, or the release.
 func (h *Handler) review(approve bool) httpx.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		var (
 			req struct {
-				Reviewer string `json:"reviewer"`
-				Note     string `json:"note"`
+				Note string `json:"note"`
 			}
 			v apperr.ValidationError
 		)
 		if err := httpx.DecodeJSON(w, r, &req); err != nil {
 			return err
-		}
-		if req.Reviewer == "" {
-			v.Add("reviewer", "is required")
 		}
 		if req.Note == "" {
 			v.Add("note", "is required: say why")
@@ -149,7 +150,8 @@ func (h *Handler) review(approve bool) httpx.HandlerFunc {
 		if err != nil {
 			return err
 		}
-		t, err = h.store.Review(r.Context(), t, Verdict{approve, req.Reviewer, req.Note})
+		reviewer, _ := authn.UserID(r.Context())
+		t, err = h.store.Review(r.Context(), t, Verdict{approve, reviewer.String(), req.Note})
 		if err != nil {
 			return err
 		}

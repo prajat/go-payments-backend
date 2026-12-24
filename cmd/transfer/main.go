@@ -172,11 +172,17 @@ func main() {
 	handler.Register(api)
 	api.HandleFunc("/", httpx.NotFound)
 	mux.Handle("/v1/", verifier.Require(httpx.Routes(api)))
+
 	// The review API, over mTLS: only our back office's tools, ops, may call it.
 	internal := http.NewServeMux()
 	handler.RegisterInternal(internal)
 	internal.HandleFunc("/", httpx.NotFound)
-	mux.Handle("/internal/", mtls.Allow("ops")(httpx.Routes(internal)))
+	mux.Handle("/internal/", httpx.Chain(
+		httpx.Routes(internal),
+		mtls.Allow("ops"),
+		verifier.Require,
+		authn.RequireRole("reviewer"),
+	))
 	mux.HandleFunc("/", httpx.NotFound)
 
 	srv := &http.Server{
