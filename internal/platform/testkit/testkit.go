@@ -8,10 +8,13 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/prajat/go-payments-backend/db"
+	pg "github.com/prajat/go-payments-backend/internal/platform/postgres"
 	"github.com/testcontainers/testcontainers-go"
 	tclog "github.com/testcontainers/testcontainers-go/log"
 	"github.com/testcontainers/testcontainers-go/modules/nats"
@@ -70,25 +73,27 @@ func (k *Kit) Postgres(service string) string {
 	if k.err != nil {
 		return ""
 	}
-	dir := filepath.Join(moduleRoot(), "db", service, "migrations")
-	migrations, _ := filepath.Glob(filepath.Join(dir, "*.up.sql")) // sorted
-	if len(migrations) == 0 {
-		k.err = fmt.Errorf("no migration in %s", dir)
-		return ""
-	}
+	scripts, _ := filepath.Glob(filepath.Join(moduleRoot(), "deploy", "postgres", "*.sql")) // sorted
 	c, err := postgres.Run(k.ctx, postgresImage,
-		postgres.WithDatabase(service),
 		postgres.WithUsername("payments"),
 		postgres.WithPassword("payments"),
-		postgres.WithOrderedInitScripts(migrations...),
+		postgres.WithOrderedInitScripts(scripts...),
 		postgres.BasicWaitStrategies(),
 	)
 	if !k.keep(c, err) {
 		return ""
 	}
-	url, err := c.ConnectionString(k.ctx, "sslmode=disable")
-	k.err = err
-	return url
+	dsn, err := c.ConnectionString(k.ctx, "sslmode=disable")
+	if err != nil {
+		k.err = err
+		return ""
+	}
+	u, _ := url.Parse(dsn)
+	u.Path = "/" + service
+	owner := *u
+	owner.User = url.UserPassword(service+"_owner", service+"_owner")
+	_, k.err = pg.Migrate(owner.String(), db.Migrations(service))
+	return u.String()
 }
 
 // NATS starts a NATS server with JetStream, and returns its URL.
