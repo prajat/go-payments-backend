@@ -122,7 +122,7 @@ services:
       WALLET_NATS_URL: nats://nats:4222
       WALLET_AUTH_PUBLIC_KEY_FILE: /run/secrets/auth_public_key
       WALLET_RECONCILE_EVERY: 15s
-      WALLET_TLS_DIR: run/secrets/wallet_tls
+      WALLET_TLS_DIR: /run/secrets/wallet_tls
     secrets: [auth_public_key, wallet_tls]
     ports: ["8081:8081", "9081:9081", "9091:9091"] # gRPC and internal: over mTLS
     depends_on:
