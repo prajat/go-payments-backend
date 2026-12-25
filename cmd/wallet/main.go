@@ -21,6 +21,7 @@ import (
 	"github.com/prajat/go-payments-backend/internal/fx"
 	"github.com/prajat/go-payments-backend/internal/platform/authn"
 	"github.com/prajat/go-payments-backend/internal/platform/config"
+	"github.com/prajat/go-payments-backend/internal/platform/debug"
 	"github.com/prajat/go-payments-backend/internal/platform/grpcx"
 	"github.com/prajat/go-payments-backend/internal/platform/health"
 	"github.com/prajat/go-payments-backend/internal/platform/httpx"
@@ -186,6 +187,8 @@ func main() {
 	handler.RegisterInternal(internal)
 	internal.HandleFunc("/", httpx.NotFound)
 	mux.Handle("/internal/", mtls.Allow("ops")(httpx.Routes(internal)))
+	// Go's profiler, for our ops tools: over mTLS, on the internal port.
+	mux.Handle("/internal/debug/", mtls.Allow("ops")(debug.Handler()))
 	mux.HandleFunc("/", httpx.NotFound)
 
 	// The same service, over gRPC, for our other services. every RPC needs an

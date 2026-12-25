@@ -111,6 +111,7 @@ jobs:
       - run: docker compose --profile app up -d --build --wait
         env:
           GATEWAY_IP_LIMIT: 1000
+          TRANSFER_RISK_MAX_COUNT: 1000
       - run: make loadtest
       - if: failure()
         run: docker compose --profile app logs

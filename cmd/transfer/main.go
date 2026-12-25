@@ -19,6 +19,7 @@ import (
 	"github.com/prajat/go-payments-backend/internal/fx"
 	"github.com/prajat/go-payments-backend/internal/platform/authn"
 	"github.com/prajat/go-payments-backend/internal/platform/config"
+	"github.com/prajat/go-payments-backend/internal/platform/debug"
 	"github.com/prajat/go-payments-backend/internal/platform/health"
 	"github.com/prajat/go-payments-backend/internal/platform/httpx"
 	"github.com/prajat/go-payments-backend/internal/platform/logging"
@@ -183,6 +184,8 @@ func main() {
 		verifier.Require,
 		authn.RequireRole("reviewer"),
 	))
+	// Go's profiler, for our ops tools: their certificate, and no reviewer.
+	mux.Handle("/internal/debug/", mtls.Allow("ops")(debug.Handler()))
 	mux.HandleFunc("/", httpx.NotFound)
 
 	srv := &http.Server{

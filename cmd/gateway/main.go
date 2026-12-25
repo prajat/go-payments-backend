@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	"github.com/prajat/go-payments-backend/internal/gateway"
 	"github.com/prajat/go-payments-backend/internal/platform/authn"
 	"github.com/prajat/go-payments-backend/internal/platform/config"
+	"github.com/prajat/go-payments-backend/internal/platform/debug"
 	"github.com/prajat/go-payments-backend/internal/platform/health"
 	"github.com/prajat/go-payments-backend/internal/platform/logging"
 	"github.com/prajat/go-payments-backend/internal/platform/mtls"
@@ -122,6 +124,7 @@ func main() {
 	probes := health.New(logger, nil)
 	ops := http.NewServeMux()
 	ops.Handle("GET /metrics", promhttp.Handler())
+	ops.Handle("/internal/debug/", mtls.Allow("ops")(debug.Handler()))
 	probes.Register(ops)
 	metrics := &http.Server{
 		Addr:              cfg.MetricsAddr,
@@ -131,6 +134,18 @@ func main() {
 	go func() {
 		if err := metrics.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("metrics server failed", "err", err)
+			os.Exit(1)
+		}
+	}()
+	// The same mux over mTLS, on the internal port: the only way to the
+	// profiler, which mtls.Allow keeps for our ops tools.
+	go func() {
+		lis, err := tls.Listen("tcp", cfg.InternalAddr, certs.Server())
+		if err == nil {
+			err = metrics.Serve(lis)
+		}
+		if !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("internal server failed", "err", err)
 			os.Exit(1)
 		}
 	}()
