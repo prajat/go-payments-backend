@@ -105,6 +105,7 @@ func main() {
 	logger.Info("connected to postgres", "max_conns", pool.Config().MaxConns)
 
 	outbox.RegisterMetrics(pool)
+	postgres.RegisterMetrics("main", pool)
 	wallet.RegisterMetrics(pool)
 
 	// Redis is only cache in fromt of Postgres. If it's down, we start

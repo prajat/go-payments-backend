@@ -74,7 +74,7 @@ func (s *Store) Statement(
 			return
 		}
 		page := walletdb.StatementPageParams{
-			AccountID: acc.ID, Since: since, Until: until, PageSize: statementPage,
+			AccountID: acc.ID, AfterAt: since, Until: until, PageSize: statementPage,
 		}
 		for {
 			entries, err := q.StatementPage(ctx, page)
@@ -93,7 +93,7 @@ func (s *Store) Statement(
 				if !yield(line, nil) {
 					return // the caller stopped
 				}
-				page.AfterID = e.ID // the next page starts after this entry
+				page.AfterAt, page.AfterID = e.CreatedAt, e.ID // the next page starts after this entry
 			}
 			if len(entries) < statementPage {
 				return
