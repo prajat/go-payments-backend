@@ -61,7 +61,7 @@ func (s *Store) Statement(
 ) iter.Seq2[StatementLine, error] {
 	return func(yield func(StatementLine, error) bool) {
 		fail := func(err error) { yield(StatementLine{}, fmt.Errorf("statement: %w", err)) }
-		tx, err := s.pool.BeginTx(ctx, snapshot)
+		tx, err := s.reports.BeginTx(ctx, snapshot)
 		if err != nil {
 			fail(err)
 			return
@@ -117,7 +117,7 @@ func (s *Service) Statement(ctx context.Context, id uuid.UUID, first, last time.
 // TrialBalance returns every ledger account's debits and credits before a
 // moment, with a total per currency.
 func (s *Store) TrialBalance(ctx context.Context, before time.Time) ([]walletdb.TrialBalanceRow, error) {
-	lines, err := s.q.TrialBalance(ctx, before)
+	lines, err := walletdb.New(s.reports).TrialBalance(ctx, before)
 	if err != nil {
 		return nil, fmt.Errorf("trial balance: %w", err)
 	}

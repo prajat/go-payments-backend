@@ -106,6 +106,14 @@ func main() {
 
 	outbox.RegisterMetrics(pool)
 	postgres.RegisterMetrics("main", pool)
+	// Reports get a pool of their own, a bulkhead: at the end of month,
+	// finance can't take the connections that payment need.
+	reports, err := postgres.NewPool(context.Background(), cfg.DatabaseURL, int32(cfg.DBReportConns))
+	if err != nil {
+		logger.Error("connect to postgres", "err", err)
+		os.Exit(1)
+	}
+	postgres.RegisterMetrics("reports", reports)
 	wallet.RegisterMetrics(pool)
 
 	// Redis is only cache in fromt of Postgres. If it's down, we start
@@ -173,7 +181,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	store := wallet.NewStore(pool)
+	store := wallet.NewStore(pool).ReportsOn(reports)
 	svc := wallet.NewService(store).WithFX(wallet.FX{
 		Rates: rates, QuoteTTL: cfg.FXQuoteTTL, FeeBps: int64(cfg.FXFeeBps),
 	})
@@ -324,6 +332,7 @@ func main() {
 	// Close the connections last: requests that were still finishing needed them.
 	nc.Close()
 	pool.Close()
+	reports.Close()
 	rdb.Close()
 	logger.Info("nats, database pool and redis client closed")
 	// Last, the spans still waiting in the batch, from everything that stopped.
